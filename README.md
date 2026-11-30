@@ -49,7 +49,7 @@ Según el rol del usuario se abre una de dos ventanas completamente separadas:
 | Reportes (ganancia, por día, cajera y turno) y Excel | ✅ | ❌ |
 | Configuración, respaldo, reinicio | ✅ | ❌ |
 | Usuarios (y desbloqueo de cuentas) | ✅ | ❌ |
-| Cambiar su propia contraseña | ✅ | ✅ |
+| Cambiar su propia contraseña | ✅ | ❌ (se la cambia el administrador desde **Usuarios**) |
 
 - **Cuenta inicial:** usuario `admin`, contraseña `admin123`. Al ingresar por primera vez
   **se obliga a cambiar la contraseña**. Cámbiela por una que solo usted conozca.
@@ -57,6 +57,9 @@ Según el rol del usuario se abre una de dos ventanas completamente separadas:
   cambiar contraseña, activar/desactivar y eliminar. El nombre de usuario no distingue
   mayúsculas de minúsculas. No se puede eliminar ni desactivar el propio usuario, ni dejar
   el sistema sin un administrador activo.
+- **Las cajeras no cambian su contraseña**: no tienen el botón "Cambiar contraseña" y el sistema lo
+  rechaza aunque se intente. Si una cajera olvida su contraseña, el administrador le pone una
+  nueva desde **Usuarios** (no se le pide cambiarla al ingresar).
 - Cada cajera debe **abrir su caja** antes de vender; cada una tiene su propio turno y arqueo.
 - Cada venta guarda **quién la atendió** ("Atendido por" en el ticket y en el historial), y
   cada caja guarda quién la abrió y quién la cerró.
@@ -125,17 +128,28 @@ Según el rol del usuario se abre una de dos ventanas completamente separadas:
 ### 🚚 Ingreso de mercadería (historial)
 - Cada entrada de stock queda registrada: **fecha, producto, cantidad, costo unitario, monto,
   usuario y notas** (proveedor, factura…).
-- Lista filtrable por **rango de fechas** y texto, con total del período y exportación a Excel.
+- Muestra los ingresos del **período elegido (Desde / Hasta)**; al entrar a la pantalla se carga
+  solo el **mes actual**. El botón **ACTUALIZAR INGRESOS** vuelve a cargar la lista del rango elegido.
+- Totales del período: cantidad de ingresos, productos distintos, unidades y **monto total al costo**.
+  Filtro por texto y exportación a Excel.
 - Se puede registrar un ingreso desde esta pantalla (buscando el producto) o con "+ Stock" en Productos.
 
 ### 🔍 Conteo físico (auditoría de inventario)
-- **Iniciar un conteo** con su fecha. Para cada producto se escribe la **cantidad física contada**
-  (Enter pasa al siguiente).
-- Muestra **stock esperado vs físico**, **diferencia en unidades** y **valor al costo**, con totales
-  de faltante, sobrante y diferencia neta. Filtros "sin contar" y "con diferencia".
-- **Finalizar** (con confirmación) ajusta el stock de los productos contados a lo contado. También
-  se puede cancelar. Queda el **historial de conteos** con su cruce.
-- Exportación del **cruce a Excel** (en curso o del historial).
+- **Iniciar un conteo** para un **período (Desde / Hasta)**, por defecto el mes actual. Para cada
+  producto se escribe la **cantidad física contada** (Enter pasa al siguiente).
+- Para cada producto: **stock inicial** (al empezar el período) **+ ingresos** del período
+  **− vendido** en el período (sin ventas anuladas) **= stock esperado**, luego **físico**,
+  **diferencia en unidades** y **valor al costo**, con totales de faltante, sobrante y diferencia
+  neta. Filtros "sin contar" y "con diferencia".
+  - El stock inicial se reconstruye con los movimientos registrados (ingresos, ventas y ajustes de
+    otros conteos). Si no se puede (por ejemplo, el stock se editó a mano), se muestra "≈" y se usa
+    el stock que había al iniciar el conteo. Si hubo ajustes de otros conteos en el período, aparece
+    también la columna "± Ajustes".
+- **Finalizar** (con confirmación) corrige el stock de los productos contados por la diferencia
+  (si el período termina hoy, queda igual a lo contado). También se puede cancelar. Queda el
+  **historial de conteos** con su período y el cálculo de cada producto.
+- Exportación del **cruce a Excel** (en curso o del historial), con Desde/Hasta, stock inicial,
+  ingresos, vendido y stock esperado.
 
 ### 📋 Ventas (historial)
 - Lista de ventas con número, fecha, productos, método de pago y total.
@@ -179,6 +193,9 @@ Según el rol del usuario se abre una de dos ventanas completamente separadas:
   (p. ej. pago de luz, compra de bolsas, aporte de cambio).
 - Un movimiento en efectivo puede asignarse a una **caja abierta**: se suma o resta de su
   efectivo esperado.
+- Muestra los movimientos del **período elegido (Desde / Hasta)**: al entrar se carga el **mes
+  actual** y el botón **ACTUALIZAR INGRESOS** vuelve a cargar la lista. Totales del período: otros
+  ingresos, egresos y saldo.
 - Se incluyen en los reportes. Exportación a Excel.
 
 ### 📊 Reportes
@@ -200,6 +217,7 @@ pueden sumar y ordenar en Excel, LibreOffice o Google Sheets.
 ### ⚙️ Configuración
 - Nombre del negocio, dirección, NIT, teléfono, mensaje del ticket y
   **símbolo de moneda** (por defecto `Bs.`).
+- **Lector de códigos (QR / barras)** y **teléfono como lector** (ver las secciones de abajo).
 - **Exportar** todos los datos (incluidos los usuarios) a un archivo JSON (respaldo).
 - **Importar** un respaldo JSON (reemplaza los datos actuales; si el respaldo es de una
   versión sin usuarios, se conservan las cuentas actuales).
@@ -251,6 +269,38 @@ final pasa al campo Nombre sin guardar el formulario, y de un QR se toma el cód
 > Si el lector escribe caracteres equivocados (por ejemplo en direcciones web o JSON de un QR),
 > configure el lector y Windows con la misma distribución de teclado (Español o EE. UU.).
 
+## Usar el teléfono como lector
+
+Con el programa de escritorio (`PuntoVenta.exe`) la cámara de un celular puede leer los códigos y
+enviarlos a la caja por la red WiFi. (Abriendo `index.html` directamente no está disponible.)
+
+1. El administrador activa **Configuración → Lector de códigos → "Usar teléfono como lector"**.
+2. En la caja aparece el botón **"📱 Conectar teléfono"** en la cabecera. Al pulsarlo se muestra un
+   **código QR**.
+3. La primera vez, Windows puede preguntar si permite el acceso a la red de `PuntoVenta.exe`
+   (**Firewall de Windows**): marque **Redes privadas** y pulse **"Permitir acceso"**. Si lo
+   rechazó por error, permítalo en *Panel de control → Firewall de Windows Defender → Permitir una
+   aplicación*. La red WiFi de la tienda debe estar configurada como **privada**.
+4. Conecte el teléfono a la **misma red WiFi** que la computadora, abra la **cámara** del teléfono,
+   apunte al código QR y toque el enlace.
+5. Aparecerá una advertencia de seguridad (*"La conexión no es privada"*): toque **Avanzado →
+   Continuar** (o *"Acceder al sitio"*). Es normal: la conexión es cifrada con un certificado propio
+   de esta computadora, que no está firmado por una empresa externa.
+6. **Permita el uso de la cámara** y apunte a los códigos de barras (EAN-13, EAN-8, UPC, Code 128,
+   Code 39) o QR. Cada código leído vibra, suena y se agrega al carrito de la caja; el botón de la
+   cabecera cambia a **"📱 Teléfono conectado"**.
+
+En el teléfono también hay botones de **cantidad** (x2, x3, x5… para el próximo código), un campo
+para **escribir el código a mano**, **linterna** (si el teléfono la tiene) y la lista de códigos
+enviados. El mismo código no se repite si se lee dos veces en menos de 2 segundos.
+Si el teléfono muestra *"Vuelva a escanear el código QR de la computadora"*, el enlace venció (la
+caja generó un código nuevo o se apagó la opción): escanee otra vez el QR de la caja. Al apagar la
+opción el acceso por la red se cierra.
+
+> **Alternativa:** hay aplicaciones gratuitas que convierten el celular en un lector que "escribe"
+> como un teclado Bluetooth o por WiFi (busque *"barcode scanner keyboard"* en la tienda de
+> aplicaciones). Con ellas se usa la opción normal "Trabajar con lector QR / código de barras".
+
 ## Atajos de teclado
 
 | Tecla | Acción |
@@ -284,11 +334,16 @@ estilos específicos para papel de 80 mm. Para mejores resultados en la impresor
 ```
 index.html          Estructura de la interfaz
 css/styles.css      Estilos (incluye estilos de impresión 80 mm)
+css/movil.css       Estilos de la página del teléfono
+movil.html          Página del teléfono como lector de códigos (servida por el lanzador en la red local)
 js/utils.js         Utilidades: escape HTML, dinero, fechas, modales, avisos
 js/sha256.js        SHA-256 en JavaScript puro (contraseñas)
 js/store.js         Datos y persistencia en localStorage, migraciones, productos de ejemplo, permisos
 js/persistencia.js  Guardado en la base de datos del lanzador (/__datos), revisión y reintentos
 js/lector.js        Lector de códigos QR / barras: detección de escaneo, foco, sonido y QR con URL/JSON
+js/telefono.js      Teléfono como lector (lado de la caja): activar, código QR y recepción de escaneos
+js/movil.js         Página del teléfono: cámara, decodificación, envío de códigos
+js/vendor/          zxing.min.js (@zxing/library, Apache 2.0) y qrcode.js (qrcode-generator, MIT), con sus licencias
 js/xlsx.js          Generador de archivos Excel (.xlsx) sin librerías
 js/auth.js          Inicio de sesión, roles, permisos y bloqueo por intentos fallidos
 js/ticket.js        Generación e impresión del ticket

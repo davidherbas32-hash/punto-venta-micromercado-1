@@ -36,7 +36,8 @@ var DB = (function () {
       sufijo: 'Enter',        // Tecla que el lector envía al final: 'Enter' o 'Tab'
       minLargo: 3,            // Largo mínimo de un código escaneado
       msMax: 40,              // Tiempo máximo entre caracteres para considerarlo lector (ms)
-      multiplicador: true     // "3*" antes de escanear agrega 3 unidades
+      multiplicador: true,    // "3*" antes de escanear agrega 3 unidades
+      telefono: false         // Usar el teléfono como lector (por la red local, solo con PuntoVenta.exe)
     };
   }
 
@@ -54,7 +55,8 @@ var DB = (function () {
       sufijo: l.sufijo === 'Tab' ? 'Tab' : 'Enter',
       minLargo: entero(l.minLargo, 1, 50, b.minLargo),
       msMax: entero(l.msMax, 10, 200, b.msMax),
-      multiplicador: l.multiplicador === undefined ? b.multiplicador : !!l.multiplicador
+      multiplicador: l.multiplicador === undefined ? b.multiplicador : !!l.multiplicador,
+      telefono: !!l.telefono
     };
   }
 
@@ -665,12 +667,20 @@ var DB = (function () {
       return api.data.auditorias.find(function (a) { return a.estado === 'en_curso'; }) || null;
     },
 
-    iniciarAuditoria: function (fecha, nota) {
+    /**
+     * Inicia un conteo físico para el período desde–hasta (AAAA-MM-DD; por defecto del día 1 del
+     * mes a hoy). Para cada producto se calcula stock inicial, ingresos, vendido y stock esperado.
+     */
+    iniciarAuditoria: function (desde, hasta, nota) {
       var u = Auth.exigirAdmin();
       if (api.auditoriaEnCurso()) throw new Error('Ya hay un conteo físico en curso. Finalícelo o cancélelo primero.');
       if (!api.data.productos.length) throw new Error('No hay productos para contar.');
+      var hoy = new Date();
+      if (!fechaValida(hasta)) hasta = U.fechaInput(hoy);
+      if (!fechaValida(desde)) desde = U.fechaInput(new Date(hoy.getFullYear(), hoy.getMonth(), 1));
+      if (desde > hasta) throw new Error('La fecha "Desde" no puede ser posterior a "Hasta".');
       var a = {
-        id: U.uid(), fecha: fechaValida(fecha) ? fecha : U.fechaInput(), inicio: ahora(), estado: 'en_curso',
+        id: U.uid(), fecha: hasta, desde: desde, hasta: hasta, inicio: ahora(), estado: 'en_curso',
         nota: txt(nota), usuarioId: u.id, usuarioNombre: u.nombre,
         items: api.data.productos.slice().sort(function (x, y) { return x.nombre.localeCompare(y.nombre, 'es'); }).map(function (p) {
           return {
@@ -708,14 +718,30 @@ var DB = (function () {
      */
     cruceAuditoria: function (a) {
       var enCurso = a.estado === 'en_curso';
+      var mov = a.desde ? movimientosStock(a.desde, a.hasta, a.id) : null;
       var filas = a.items.map(function (it) {
         var p = api.producto(it.productoId);
-        var esperado = enCurso ? (p ? p.stock : it.stockInicial) : (it.esperado !== undefined ? it.esperado : it.stockInicial);
+        var esperado, calc = null;
+        if (enCurso) {
+          if (mov) {
+            calc = calculoRango(it, p, mov);
+            esperado = calc.esperado;
+          } else {
+            esperado = p ? p.stock : it.stockInicial;
+          }
+        } else {
+          esperado = it.esperado !== undefined ? it.esperado : it.stockInicial;
+          if (it.stockRango !== undefined) {
+            calc = { inicial: it.stockRango, ingresos: it.ingresosRango, vendido: it.vendidoRango, ajustes: it.ajustesRango || 0, reconstruido: it.reconstruido !== false };
+          }
+        }
         var fisico = it.fisico === undefined ? null : it.fisico;
         var dif = fisico === null ? null : U.r3(fisico - esperado);
         return {
           productoId: it.productoId, codigo: it.codigo, nombre: it.nombre, categoria: it.categoria, ubicacion: it.ubicacion,
           costo: it.costo, esperado: esperado, fisico: fisico,
+          inicial: calc ? calc.inicial : null, ingresos: calc ? calc.ingresos : null, vendido: calc ? calc.vendido : null,
+          ajustes: calc ? calc.ajustes : null, reconstruido: calc ? calc.reconstruido : null,
           diferencia: dif, valor: dif === null ? null : U.mul(it.costo, dif), existe: !!p
         };
       });
@@ -740,12 +766,25 @@ var DB = (function () {
         throw new Error('Registre al menos una cantidad contada antes de finalizar.');
       }
       var ajustes = 0;
+      var mov = a.desde ? movimientosStock(a.desde, a.hasta, a.id) : null;
       a.items.forEach(function (it) {
         var p = api.producto(it.productoId);
-        it.esperado = p ? p.stock : it.stockInicial;
+        if (mov) {
+          // Se guarda el cálculo del período tal como quedó al finalizar
+          var c = calculoRango(it, p, mov);
+          it.stockRango = c.inicial;
+          it.ingresosRango = c.ingresos;
+          it.vendidoRango = c.vendido;
+          it.ajustesRango = c.ajustes;
+          it.reconstruido = c.reconstruido;
+          it.esperado = c.esperado;
+        } else {
+          it.esperado = p ? p.stock : it.stockInicial;
+        }
         if (it.fisico === null || it.fisico === undefined || !p) return;
         it.diferencia = U.r3(it.fisico - it.esperado);
-        if (it.diferencia !== 0) { p.stock = it.fisico; ajustes++; }
+        // Se corrige el stock por la diferencia (si el período termina hoy, el stock queda igual a lo contado)
+        if (it.diferencia !== 0) { p.stock = U.r3(p.stock + it.diferencia); ajustes++; }
       });
       a.estado = 'finalizada';
       a.fin = ahora();
@@ -810,6 +849,7 @@ var DB = (function () {
           throw new Error('Debe quedar al menos un administrador activo.');
         }
         Object.assign(existente, limpio);
+        if (existente.rol === 'cajero') existente.debeCambiarClave = false; // A las cajeras no se les pide cambiarla
         // Mantener el nombre actualizado en su caja abierta
         api.data.cajas.forEach(function (c) {
           if (c.usuarioId === existente.id && c.estado === 'abierta') c.usuarioNombre = existente.nombre;
@@ -838,7 +878,8 @@ var DB = (function () {
       if (yo.debeCambiarClave && id !== yo.id) throw new Error('Debe cambiar su contraseña antes de continuar.');
       var u = api.usuario(id);
       if (!u) throw new Error('Usuario no encontrado.');
-      if (u.id !== yo.id && yo.rol !== 'admin') throw new Error('Solo el administrador puede cambiar contraseñas de otros usuarios.');
+      // Las cajeras no cambian contraseñas (ni la propia): lo hace el administrador desde Usuarios
+      if (yo.rol !== 'admin') throw new Error('Solo el administrador puede cambiar contraseñas (desde Usuarios).');
       if (u.id === yo.id && actual !== undefined && !Auth.claveCorrecta(u, actual)) {
         throw new Error('La contraseña actual no es correcta.');
       }
@@ -995,6 +1036,49 @@ var DB = (function () {
   }
   api.agruparProductos = agruparProductos;
 
+  /**
+   * Movimientos de stock por producto: dentro del período desde–hasta y posteriores a "hasta".
+   * { dentro: {id: {ingresos, vendido, ajustes}}, despues: {id: {...}} }. Las ventas anuladas no cuentan
+   * (su stock se devolvió). Los ajustes son los de conteos finalizados (excepto `excluirAuditoria`).
+   */
+  function movimientosStock(desde, hasta, excluirAuditoria) {
+    var r = U.rangoDia(desde, hasta);
+    var out = { dentro: {}, despues: {} };
+    var sumar = function (fecha, id, campo, n) {
+      var t = new Date(fecha).getTime();
+      if (!id || !(t >= r[0])) return;
+      var grupo = t <= r[1] ? out.dentro : out.despues;
+      var x = grupo[id] || (grupo[id] = { ingresos: 0, vendido: 0, ajustes: 0 });
+      x[campo] = U.r3(x[campo] + (Number(n) || 0));
+    };
+    api.data.ingresos.forEach(function (i) { sumar(i.fecha, i.productoId, 'ingresos', i.cantidad); });
+    api.data.ventas.forEach(function (v) {
+      if (v.anulada) return;
+      v.items.forEach(function (l) { sumar(v.fecha, l.productoId, 'vendido', l.cantidad); });
+    });
+    api.data.auditorias.forEach(function (a) {
+      if (a.estado !== 'finalizada' || a.id === excluirAuditoria) return;
+      a.items.forEach(function (it) { if (it.diferencia) sumar(a.fin, it.productoId, 'ajustes', it.diferencia); });
+    });
+    return out;
+  }
+
+  /**
+   * Cálculo del período para un ítem de conteo: stock esperado al final del período (stock actual del
+   * sistema menos lo ocurrido después) y stock inicial reconstruido = esperado − ingresos + vendido − ajustes.
+   * Si la reconstrucción da negativa (p. ej. stock editado a mano), se usa el stock al iniciar el conteo.
+   */
+  function calculoRango(it, p, mov) {
+    var cero = { ingresos: 0, vendido: 0, ajustes: 0 };
+    var d = mov.dentro[it.productoId] || cero, x = mov.despues[it.productoId] || cero;
+    var actual = p ? p.stock : it.stockInicial;
+    var esperado = U.r3(actual - x.ingresos + x.vendido - x.ajustes);
+    var inicial = U.r3(esperado - d.ingresos + d.vendido - d.ajustes);
+    var reconstruido = inicial >= 0;
+    if (!reconstruido) inicial = it.stockInicial;
+    return { inicial: inicial, ingresos: d.ingresos, vendido: d.vendido, ajustes: d.ajustes, esperado: esperado, reconstruido: reconstruido };
+  }
+
   /** Actualiza el último acceso del usuario con sesión (como máximo una vez por minuto). */
   function marcarAcceso() {
     var u = window.Auth ? Auth.usuario() : null;
@@ -1123,7 +1207,7 @@ var DB = (function () {
       u.usuario = String(u.usuario);
       u.rol = u.rol === 'admin' ? 'admin' : 'cajero';
       u.activo = u.activo !== false;
-      u.debeCambiarClave = !!u.debeCambiarClave;
+      u.debeCambiarClave = u.rol === 'admin' && !!u.debeCambiarClave; // Solo al administrador se le pide cambiarla
       u.intentosFallidos = Number(u.intentosFallidos) || 0;
       u.bloqueadoHasta = u.bloqueadoHasta || null;
       if (u.ultimoAcceso === undefined) u.ultimoAcceso = u.ultimoIngreso || null;

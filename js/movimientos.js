@@ -27,6 +27,7 @@ var Movimientos = (function () {
       '<div class="tarjeta t-ok" id="mov-total-ingresos"><span>Otros ingresos</span><strong>' + e(U.fmt(t.ingresos)) + '</strong></div>' +
       '<div class="tarjeta t-peligro" id="mov-total-egresos"><span>Egresos</span><strong>' + e(U.fmt(t.egresos)) + '</strong></div>' +
       '<div class="tarjeta"><span>Saldo del período</span><strong>' + e(U.fmt(t.saldo)) + '</strong></div>';
+    U.$('#mov-periodo').textContent = 'Período: ' + Ingresos.periodo('#mov-desde', '#mov-hasta') + ' · ' + lista.length + ' movimiento(s).';
     var tbody = U.$('#mov-tabla tbody');
     if (!lista.length) {
       tbody.innerHTML = '<tr><td colspan="9" class="vacio">No hay movimientos en el rango seleccionado.</td></tr>';
@@ -101,11 +102,24 @@ var Movimientos = (function () {
     }]);
   }
 
+  var rangoTocado = false; // El usuario cambió las fechas (si no, siguen al mes actual)
+
+  /** Al entrar: período del mes actual (salvo que el usuario haya elegido otro) y lista cargada. */
+  function mostrar() {
+    if (!rangoTocado) mesActual('#mov-desde', '#mov-hasta');
+    render();
+  }
+
   function iniciar() {
-    var hoy = new Date();
-    U.$('#mov-desde').value = U.fechaInput(new Date(hoy.getFullYear(), hoy.getMonth(), 1));
-    U.$('#mov-hasta').value = U.fechaInput(hoy);
-    ['#mov-desde', '#mov-hasta', '#mov-tipo'].forEach(function (s) { U.$(s).addEventListener('change', render); });
+    mesActual('#mov-desde', '#mov-hasta');
+    ['#mov-desde', '#mov-hasta'].forEach(function (s) {
+      U.$(s).addEventListener('change', function () { rangoTocado = true; render(); });
+    });
+    U.$('#mov-tipo').addEventListener('change', render);
+    U.$('#mov-actualizar').addEventListener('click', function () {
+      render();
+      U.toast('Ingresos y egresos actualizados: ' + Ingresos.periodo('#mov-desde', '#mov-hasta') + '.');
+    });
     U.$('#mov-nuevo').addEventListener('click', nuevo);
     U.$('#mov-excel').addEventListener('click', exportar);
     U.$('#mov-tabla').addEventListener('click', function (ev) {
@@ -118,5 +132,5 @@ var Movimientos = (function () {
     });
   }
 
-  return { iniciar: iniciar, mostrar: render, totales: totales };
+  return { iniciar: iniciar, mostrar: mostrar, totales: totales };
 })();

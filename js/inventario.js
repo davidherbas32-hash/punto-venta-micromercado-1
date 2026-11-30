@@ -1,6 +1,13 @@
 /* Inventario (solo administrador): historial de ingresos de mercadería y conteo físico (auditoría). */
 'use strict';
 
+/** Pone en dos campos de fecha el mes actual (del día 1 a hoy). */
+function mesActual(selDesde, selHasta) {
+  var hoy = new Date();
+  U.$(selDesde).value = U.fechaInput(new Date(hoy.getFullYear(), hoy.getMonth(), 1));
+  U.$(selHasta).value = U.fechaInput(hoy);
+}
+
 /* ---------- Ingreso de mercadería ---------- */
 var Ingresos = (function () {
   function e(s) { return U.esc(s); }
@@ -33,7 +40,25 @@ var Ingresos = (function () {
       }).join('');
     }
     var total = U.sum(lista.map(function (i) { return i.monto; }));
+    var unidades = U.r3(lista.reduce(function (s, i) { return s + (Number(i.cantidad) || 0); }, 0));
+    var productos = {};
+    lista.forEach(function (i) { productos[i.productoId || i.nombre] = 1; });
+    U.$('#ing-tarjetas').innerHTML =
+      '<div class="tarjeta"><span>Período</span><strong>' + e(periodo('#ing-desde', '#ing-hasta')) + '</strong></div>' +
+      '<div class="tarjeta"><span>Ingresos registrados</span><strong id="ing-total-cantidad">' + e(lista.length) + '</strong></div>' +
+      '<div class="tarjeta"><span>Productos distintos / unidades</span><strong>' + e(Object.keys(productos).length + ' / ' + U.fmtCant(unidades)) + '</strong></div>' +
+      '<div class="tarjeta t-ok"><span>Monto total al costo</span><strong id="ing-total-monto">' + e(U.fmt(total)) + '</strong></div>';
     U.$('#ing-resumen').innerHTML = e(lista.length + ' ingreso(s)') + ' · Monto total al costo: <strong>' + e(U.fmt(total)) + '</strong>';
+  }
+
+  /** Texto del período elegido ("01/11/2026 al 30/11/2026"). */
+  function periodo(selDesde, selHasta) {
+    var f = function (v) { return v ? v.split('-').reverse().join('/') : ''; };
+    var d = U.$(selDesde).value, h = U.$(selHasta).value;
+    if (!d && !h) return 'Todo';
+    if (!d) return 'Hasta el ' + f(h);
+    if (!h) return 'Desde el ' + f(d);
+    return f(d) + ' al ' + f(h);
   }
 
   function nuevo() {
@@ -95,18 +120,31 @@ var Ingresos = (function () {
     }]);
   }
 
+  var rangoTocado = false; // El usuario cambió las fechas (si no, siguen al mes actual)
+
+  /** Al entrar: período del mes actual (salvo que el usuario haya elegido otro) y lista cargada. */
+  function mostrar() {
+    if (!rangoTocado) mesActual('#ing-desde', '#ing-hasta');
+    render();
+  }
+
+  function actualizar() {
+    render();
+    U.toast('Ingresos actualizados: ' + periodo('#ing-desde', '#ing-hasta') + '.');
+  }
+
   function iniciar() {
-    var hoy = new Date();
-    U.$('#ing-desde').value = U.fechaInput(new Date(hoy.getFullYear(), hoy.getMonth(), 1));
-    U.$('#ing-hasta').value = U.fechaInput(hoy);
-    U.$('#ing-desde').addEventListener('change', render);
-    U.$('#ing-hasta').addEventListener('change', render);
+    mesActual('#ing-desde', '#ing-hasta');
+    ['#ing-desde', '#ing-hasta'].forEach(function (s) {
+      U.$(s).addEventListener('change', function () { rangoTocado = true; render(); });
+    });
     U.$('#ing-buscar').addEventListener('input', render);
     U.$('#ing-nuevo').addEventListener('click', nuevo);
     U.$('#ing-excel').addEventListener('click', exportar);
+    U.$('#ing-actualizar').addEventListener('click', actualizar);
   }
 
-  return { iniciar: iniciar, mostrar: render };
+  return { iniciar: iniciar, mostrar: mostrar, periodo: periodo };
 })();
 
 /* ---------- Conteo físico / auditoría de inventario ---------- */
@@ -127,12 +165,27 @@ var Auditoria = (function () {
       '</div>';
   }
 
-  function filaHtml(f, editable) {
+  function cant(n) { return n === null || n === undefined ? '—' : U.fmtCant(n); }
+
+  /** Período del conteo para mostrar ("01/11/2026 al 30/11/2026"); conteos antiguos: su fecha. */
+  function periodoTxt(a) {
+    var f = function (v) { return String(v || '').split('-').reverse().join('/'); };
+    return a.desde ? f(a.desde) + ' al ' + f(a.hasta) : f(a.fecha);
+  }
+
+  function filaHtml(f, editable, conRango, conAjustes) {
     return '<tr data-id="' + e(f.productoId) + '" class="' + (f.diferencia ? 'fila-dif' : '') + '">' +
       '<td class="mono">' + e(f.codigo || '—') + '</td>' +
       '<td>' + e(f.nombre) + (f.existe ? '' : ' <span class="badge peligro">eliminado</span>') + '</td>' +
       '<td>' + e(f.ubicacion || '—') + '</td>' +
-      '<td class="num">' + e(U.fmtCant(f.esperado)) + '</td>' +
+      (conRango
+        ? '<td class="num cruce-calc"' + (f.reconstruido === false ? ' title="No se pudo reconstruir con los movimientos: stock al iniciar el conteo"' : '') + '>' +
+          (f.reconstruido === false ? '≈ ' : '') + e(cant(f.inicial)) + '</td>' +
+          '<td class="num cruce-calc">+' + e(cant(f.ingresos)) + '</td>' +
+          '<td class="num cruce-calc">−' + e(cant(f.vendido)) + '</td>' +
+          (conAjustes ? '<td class="num cruce-calc">' + (f.ajustes > 0 ? '+' : '') + e(cant(f.ajustes)) + '</td>' : '')
+        : '') +
+      '<td class="num"><strong>' + e(U.fmtCant(f.esperado)) + '</strong></td>' +
       '<td class="num">' + (editable
         ? '<input type="text" inputmode="decimal" class="input-cant aud-fisico" value="' + e(f.fisico === null ? '' : U.fmtCant(f.fisico)) + '" aria-label="Cantidad física de ' + e(f.nombre) + '">'
         : e(f.fisico === null ? '—' : U.fmtCant(f.fisico))) + '</td>' +
@@ -141,12 +194,18 @@ var Auditoria = (function () {
       '<td class="num ' + claseDif(f.valor) + '" data-c="valor">' + e(f.valor === null ? '—' : U.fmt(f.valor)) + '</td></tr>';
   }
 
-  function tablaCruce(filas, editable, id) {
+  function tablaCruce(filas, editable, id, a) {
+    var conRango = !!(a && a.desde);
+    var conAjustes = conRango && filas.some(function (f) { return f.ajustes; });
+    var columnas = 8 + (conRango ? 3 : 0) + (conAjustes ? 1 : 0);
     return '<div class="tabla-scroll"><table class="tabla compacta" id="' + id + '"><thead><tr>' +
-      '<th>Código</th><th>Producto</th><th>Ubicación</th><th class="num">Stock esperado</th><th class="num">Físico</th>' +
+      '<th>Código</th><th>Producto</th><th>Ubicación</th>' +
+      (conRango ? '<th class="num">Stock inicial</th><th class="num">+ Ingresos</th><th class="num">− Vendido</th>' +
+        (conAjustes ? '<th class="num" title="Ajustes de otros conteos finalizados en el período">± Ajustes</th>' : '') : '') +
+      '<th class="num">' + (conRango ? '= ' : '') + 'Stock esperado</th><th class="num">Físico</th>' +
       '<th class="num">Diferencia</th><th class="num">Costo</th><th class="num">Valor dif.</th></tr></thead><tbody>' +
-      (filas.length ? filas.map(function (f) { return filaHtml(f, editable); }).join('')
-        : '<tr><td colspan="8" class="vacio">No hay productos que coincidan.</td></tr>') +
+      (filas.length ? filas.map(function (f) { return filaHtml(f, editable, conRango, conAjustes); }).join('')
+        : '<tr><td colspan="' + columnas + '" class="vacio">No hay productos que coincidan.</td></tr>') +
       '</tbody></table></div>';
   }
 
@@ -167,40 +226,44 @@ var Auditoria = (function () {
     if (a) {
       var cr = DB.cruceAuditoria(a);
       html += '<div class="panel">' +
-        '<div class="cab-panel"><h2>Conteo en curso <span class="badge aviso">desde ' + e(U.fmtFecha(a.fecha + 'T00:00:00').slice(0, 10)) + '</span></h2>' +
+        '<div class="cab-panel"><h2>Conteo en curso <span class="badge aviso" id="aud-periodo">' + (a.desde ? 'del ' : '') + e(periodoTxt(a)) + '</span></h2>' +
         '<div class="acciones">' +
         '<button type="button" class="btn" id="aud-excel">⬇ Exportar cruce (Excel)</button>' +
         '<button type="button" class="btn peligro" id="aud-cancelar">Cancelar conteo</button>' +
         '<button type="button" class="btn primario" id="aud-finalizar">Finalizar y ajustar stock</button>' +
         '</div></div>' +
         '<p class="nota">Iniciado por ' + e(a.usuarioNombre) + ' el ' + e(U.fmtFecha(a.inicio)) + (a.nota ? ' · ' + e(a.nota) : '') +
-        '. Escriba la cantidad contada en la columna <strong>Físico</strong> (Enter pasa al siguiente). El stock esperado es el ' +
-        'stock actual del sistema; al finalizar, el stock de los productos contados se ajusta a lo contado.</p>' +
+        '. Escriba la cantidad contada en la columna <strong>Físico</strong> (Enter pasa al siguiente). ' +
+        (a.desde ? 'Stock esperado = stock inicial (al empezar el período) + ingresos − vendido (sin anuladas) en el período. ' +
+          'El stock inicial se reconstruye con los movimientos registrados; "≈" indica que no se pudo y se usa el stock al iniciar el conteo. '
+          : 'El stock esperado es el stock actual del sistema. ') +
+        'Al finalizar, el stock de los productos contados se corrige por la diferencia.</p>' +
         '<div id="aud-resumen">' + tarjetas(cr.totales, cr.filas.length) + '</div>' +
         '<div class="barra-filtros">' +
         '<input type="search" id="aud-buscar" placeholder="Buscar producto, código o ubicación" value="' + e(filtro.q) + '">' +
         '<select id="aud-modo"><option value="">Todos</option><option value="pendientes">Sin contar</option>' +
         '<option value="diferencias">Con diferencia</option></select></div>' +
-        tablaCruce(filtrar(cr.filas), true, 'aud-tabla') + '</div>';
+        tablaCruce(filtrar(cr.filas), true, 'aud-tabla', a) + '</div>';
     } else {
       html += '<div class="panel caja-panel"><h2>Iniciar un conteo físico</h2>' +
         '<p>Registra lo que realmente hay en los estantes y lo compara con el stock del sistema. Al finalizar se ajusta el stock ' +
         'y queda guardado el historial con las diferencias en unidades y en valor al costo.</p>' +
         '<form id="aud-iniciar" class="form-linea" autocomplete="off">' +
-        '<label>Fecha del conteo <input type="date" name="fecha" value="' + e(U.fechaInput()) + '"></label>' +
+        '<label>Desde <input type="date" name="desde" value="' + e(U.fechaInput(new Date(new Date().getFullYear(), new Date().getMonth(), 1))) + '"></label>' +
+        '<label>Hasta <input type="date" name="hasta" value="' + e(U.fechaInput()) + '"></label>' +
         '<label>Nota <input type="text" name="nota" maxlength="80" placeholder="Ej.: inventario de fin de mes"></label>' +
         '<button type="submit" class="btn primario">Iniciar conteo</button></form></div>';
     }
     var hist = DB.data.auditorias.filter(function (x) { return x.estado !== 'en_curso'; })
       .sort(function (x, y) { return x.inicio < y.inicio ? 1 : -1; });
     html += '<div class="panel"><h2>Historial de conteos</h2>' + (hist.length
-      ? '<div class="tabla-scroll"><table class="tabla" id="aud-historial"><thead><tr><th>Fecha</th><th>Estado</th><th>Responsable</th>' +
+      ? '<div class="tabla-scroll"><table class="tabla" id="aud-historial"><thead><tr><th>Período</th><th>Estado</th><th>Responsable</th>' +
         '<th class="num">Contados</th><th class="num">Ajustes</th><th class="num">Faltante</th><th class="num">Sobrante</th>' +
         '<th class="num">Neto</th><th>Acciones</th></tr></thead><tbody>' +
         hist.map(function (x) {
           var t = x.totales || DB.cruceAuditoria(x).totales;
           var fin = x.estado === 'finalizada';
-          return '<tr data-id="' + e(x.id) + '"><td>' + e(U.fmtFecha(x.fecha + 'T00:00:00').slice(0, 10)) + '</td>' +
+          return '<tr data-id="' + e(x.id) + '"><td>' + e(periodoTxt(x)) + '</td>' +
             '<td>' + (fin ? '<span class="badge ok">Finalizado</span>' : '<span class="badge">Cancelado</span>') + '</td>' +
             '<td>' + e(x.finalizadaPorNombre || x.usuarioNombre) + '</td>' +
             '<td class="num">' + e(t.contados) + '</td><td class="num">' + e(fin ? x.ajustes || 0 : '—') + '</td>' +
@@ -235,7 +298,7 @@ var Auditoria = (function () {
     if (fIni) {
       fIni.addEventListener('submit', function (ev) {
         ev.preventDefault();
-        try { DB.iniciarAuditoria(fIni.fecha.value, fIni.nota.value); } catch (err) { U.toast(err.message, 'error'); return; }
+        try { DB.iniciarAuditoria(fIni.desde.value, fIni.hasta.value, fIni.nota.value); } catch (err) { U.toast(err.message, 'error'); return; }
         filtro = { q: '', modo: '' };
         U.toast('Conteo físico iniciado.');
         render();
@@ -247,7 +310,7 @@ var Auditoria = (function () {
       U.$('#aud-buscar').addEventListener('input', function (ev) {
         filtro.q = ev.target.value;
         var cr = DB.cruceAuditoria(a);
-        U.$('#aud-tabla').outerHTML = tablaCruce(filtrar(cr.filas), true, 'aud-tabla');
+        U.$('#aud-tabla').outerHTML = tablaCruce(filtrar(cr.filas), true, 'aud-tabla', a);
         conectarTabla(a);
       });
       U.$('#aud-modo').addEventListener('change', function (ev) { filtro.modo = ev.target.value; render(); });
@@ -308,13 +371,13 @@ var Auditoria = (function () {
   function ver(a) {
     var cr = DB.cruceAuditoria(a);
     U.modal({
-      titulo: 'Conteo físico del ' + U.fmtFecha(a.fecha + 'T00:00:00').slice(0, 10) + (a.estado === 'cancelada' ? ' (cancelado)' : ''),
+      titulo: 'Conteo físico ' + (a.desde ? 'del ' : 'del ') + periodoTxt(a) + (a.estado === 'cancelada' ? ' (cancelado)' : ''),
       ancho: '980px',
       html: '<p class="nota">Iniciado por ' + e(a.usuarioNombre) + ' el ' + e(U.fmtFecha(a.inicio)) +
         (a.fin ? ' · ' + (a.estado === 'cancelada' ? 'Cancelado' : 'Finalizado') + ' por ' + e(a.finalizadaPorNombre) + ' el ' + e(U.fmtFecha(a.fin)) : '') +
         (a.nota ? ' · ' + e(a.nota) : '') + '</p>' +
         tarjetas(cr.totales, cr.filas.length) +
-        tablaCruce(cr.filas.filter(function (f) { return f.fisico !== null; }), false, 'aud-ver'),
+        tablaCruce(cr.filas.filter(function (f) { return f.fisico !== null; }), false, 'aud-ver', a),
       botones: [{ texto: 'Cerrar' }, { texto: '⬇ Excel', clase: 'primario', accion: function () { exportar(a); return false; } }]
     });
   }
@@ -323,12 +386,16 @@ var Auditoria = (function () {
   function exportar(a) {
     var cr = DB.cruceAuditoria(a);
     var t = cr.totales;
-    XLSX.descargar('conteo-fisico-' + a.fecha + (a.estado === 'en_curso' ? '-en-curso' : ''), [
+    var rango = !!a.desde;
+    XLSX.descargar('conteo-fisico-' + (rango ? a.desde + '_' + a.hasta : a.fecha) + (a.estado === 'en_curso' ? '-en-curso' : ''), [
       {
-        nombre: 'Cruce', moneda: [7, 8],
-        filas: [['Código', 'Producto', 'Categoría', 'Ubicación', 'Stock esperado', 'Físico', 'Diferencia (u.)', 'Costo unitario', 'Valor diferencia']]
+        nombre: 'Cruce', moneda: rango ? [12, 13] : [7, 8],
+        filas: [['Código', 'Producto', 'Categoría', 'Ubicación'].concat(rango ? ['Desde', 'Hasta', 'Stock inicial', 'Ingresos', 'Vendido', 'Ajustes'] : [])
+          .concat(['Stock esperado', 'Físico', 'Diferencia (u.)', 'Costo unitario', 'Valor diferencia'])]
           .concat(cr.filas.map(function (f) {
-            return [f.codigo, f.nombre, f.categoria, f.ubicacion || '', f.esperado, f.fisico, f.diferencia, f.costo, f.valor];
+            return [f.codigo, f.nombre, f.categoria, f.ubicacion || '']
+              .concat(rango ? [a.desde, a.hasta, f.inicial, f.ingresos, f.vendido, f.ajustes] : [])
+              .concat([f.esperado, f.fisico, f.diferencia, f.costo, f.valor]);
           }))
       },
       {
@@ -336,7 +403,8 @@ var Auditoria = (function () {
         filas: [
           ['Concepto', 'Valor'],
           ['Fecha del conteo', a.fecha],
-          ['Estado', a.estado === 'en_curso' ? 'En curso' : a.estado === 'finalizada' ? 'Finalizado' : 'Cancelado'],
+          ['Estado', a.estado === 'en_curso' ? 'En curso' : a.estado === 'finalizada' ? 'Finalizado' : 'Cancelado']
+        ].concat(rango ? [['Desde', a.desde], ['Hasta', a.hasta]] : []).concat([
           ['Iniciado por', a.usuarioNombre],
           ['Finalizado por', a.finalizadaPorNombre || ''],
           ['Productos en el conteo', cr.filas.length],
@@ -347,7 +415,7 @@ var Auditoria = (function () {
           ['Valor faltante (costo)', XLSX.monto(t.valorFaltante)],
           ['Valor sobrante (costo)', XLSX.monto(t.valorSobrante)],
           ['Diferencia neta (costo)', XLSX.monto(t.valorNeto)]
-        ]
+        ])
       }
     ]);
   }

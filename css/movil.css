@@ -1,0 +1,61 @@
+/* Página del teléfono como lector de códigos (pantalla chica, botones grandes). */
+:root {
+  --primario: #0f766e; --ok: #16a34a; --peligro: #dc2626; --fondo: #f1f5f9; --texto: #1e293b; --suave: #64748b;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--fondo); color: var(--texto); }
+body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 17px; -webkit-text-size-adjust: 100%; }
+[hidden] { display: none !important; }
+button, input { font: inherit; color: inherit; }
+
+.m-cab {
+  position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: .5rem;
+  padding: .7rem 1rem; padding-top: max(.7rem, env(safe-area-inset-top)); background: var(--primario); color: #fff;
+}
+.m-cab strong { font-size: 1.1rem; }
+.m-estado { font-size: .85rem; font-weight: 700; padding: .2rem .6rem; border-radius: 999px; background: rgba(255,255,255,.2); }
+.m-estado.ok { background: #dcfce7; color: #166534; }
+.m-estado.error { background: #fee2e2; color: #991b1b; }
+
+.m-cuerpo { padding: .8rem; display: flex; flex-direction: column; gap: .8rem; max-width: 640px; margin: 0 auto; }
+.m-alerta { background: #fee2e2; color: #7f1d1d; border: 1px solid #fca5a5; border-radius: 12px; padding: .8rem 1rem; line-height: 1.4; }
+
+.m-camara { position: relative; background: #000; border-radius: 14px; overflow: hidden; aspect-ratio: 4 / 3; display: flex; align-items: center; justify-content: center; }
+.m-camara video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.m-marco { position: absolute; left: 10%; right: 10%; top: 28%; bottom: 28%; border: 3px solid rgba(255,255,255,.85); border-radius: 12px; box-shadow: 0 0 0 999px rgba(0,0,0,.25); pointer-events: none; }
+.m-ultimo {
+  position: absolute; left: .6rem; right: .6rem; bottom: .6rem; padding: .6rem .8rem; border-radius: 10px; font-weight: 800;
+  font-size: 1.15rem; text-align: center; word-break: break-all; color: #fff;
+}
+.m-ultimo.ok { background: rgba(22,163,74,.92); }
+.m-ultimo.error { background: rgba(220,38,38,.92); }
+
+.m-btn {
+  min-height: 52px; padding: .6rem 1.1rem; border-radius: 12px; border: 1px solid #cbd5e1; background: #fff; font-weight: 700; cursor: pointer;
+}
+.m-btn.activo { background: #fef08a; border-color: #eab308; }
+.m-btn-grande { position: relative; z-index: 2; font-size: 1.2rem; }
+.m-btn-primario { background: var(--primario); border-color: var(--primario); color: #fff; }
+.m-controles { display: flex; gap: .6rem; }
+.m-controles .m-btn { flex: 1; }
+
+.m-panel { background: #fff; border-radius: 14px; padding: .8rem 1rem; box-shadow: 0 1px 3px rgba(15,23,42,.08); }
+.m-panel h2 { font-size: 1rem; margin: 0 0 .6rem; }
+.m-nota { color: var(--suave); font-size: .85rem; margin: .5rem 0 0; }
+
+.m-cantidades { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; }
+.m-cant { min-height: 52px; border-radius: 12px; border: 2px solid #cbd5e1; background: #fff; font-size: 1.15rem; font-weight: 800; }
+.m-cant.activo { background: var(--primario); border-color: var(--primario); color: #fff; }
+
+.m-manual { display: flex; gap: .5rem; }
+.m-manual input { flex: 1; min-width: 0; min-height: 52px; padding: .5rem .8rem; border: 2px solid #cbd5e1; border-radius: 12px; font-size: 1.2rem; }
+.m-manual input:focus { outline: none; border-color: var(--primario); }
+
+.m-historial { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .4rem; }
+.m-historial li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem; padding: .5rem .6rem; border-radius: 10px; background: #f8fafc; }
+.m-historial li.ok { background: #f0fdf4; color: #166534; }
+.m-historial li.error { background: #fef2f2; color: #991b1b; }
+.m-historial code { font-size: 1.05rem; font-weight: 700; word-break: break-all; }
+.m-historial small { width: 100%; }
+.m-historial time { margin-left: auto; color: var(--suave); font-size: .8rem; }
+.m-historial .m-vacio { color: var(--suave); background: none; }

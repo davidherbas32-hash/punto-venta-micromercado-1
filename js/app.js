@@ -63,6 +63,7 @@ var App = (function () {
     var el = U.$('#estado-caja');
     Persistencia.pintar();
     U.$('#cab-lector').hidden = !(u && u.rol === 'cajero' && DB.lector().activo);
+    Telefono.actualizar();
     if (!u) return;
     U.$('#cab-nombre').textContent = u.nombre;
     if (u.rol === 'cajero') {
@@ -115,6 +116,7 @@ var App = (function () {
     U.$('#cab-nombre').textContent = u.nombre;
     U.$('#cab-rol').textContent = Auth.nombreRol(u.rol);
     U.$('#atajos').hidden = admin;
+    U.$('#cab-clave').hidden = !admin; // Las cajeras no cambian su contraseña (lo hace el administrador)
     U.$('.txt-menu-caja').textContent = admin ? 'Cajas' : 'Mi caja';
     var permitidas = Auth.vistas();
     U.$$('#menu a').forEach(function (a) {
@@ -139,7 +141,7 @@ var App = (function () {
 
   function cambiarMiClave() {
     var u = Auth.usuario();
-    if (!u) return;
+    if (!u || u.rol !== 'admin') return;
     U.modal({
       titulo: 'Cambiar mi contraseña',
       ancho: '420px',
@@ -253,6 +255,7 @@ var App = (function () {
     DB.cargar();
     POS.iniciar();
     Lector.iniciar();
+    Telefono.iniciar();
     Productos.iniciar();
     Categorias.iniciar();
     Ingresos.iniciar();

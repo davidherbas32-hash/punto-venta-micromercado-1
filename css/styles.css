@@ -94,6 +94,12 @@ input[type=password] {
 .cab-sync.guardando { background: rgba(255,255,255,.18); color: #fff; }
 .cab-sync.error, .cab-sync.conflicto { background: var(--peligro); color: #fff; border-color: #fecaca; white-space: normal; }
 .cab-lector::before { content: '▮▯▮ '; letter-spacing: -1px; }
+.cab-movil {
+  font: inherit; font-size: .75rem; font-weight: 700; padding: .2rem .65rem; border-radius: 999px; cursor: pointer; white-space: nowrap;
+  background: #fff; color: var(--cab-fondo); border: 1px solid rgba(255,255,255,.6);
+}
+.cab-movil.conectado { background: var(--ok-claro); color: #166534; border-color: #86efac; }
+.cab-movil.error { background: var(--peligro-claro); color: var(--peligro); }
 
 /* ---------- Estructura ---------- */
 .app { display: flex; flex-direction: column; height: 100vh; }
@@ -314,6 +320,8 @@ h3.sub { font-size: .95rem; margin: .4rem 0 .5rem; color: var(--suave); text-tra
 .cab-panel .barra-filtros { margin: 0; }
 .acciones { display: flex; flex-wrap: wrap; gap: .5rem; }
 .fila-dif { background: #fffbeb; }
+.btn-actualizar { font-weight: 800; letter-spacing: .03em; padding-left: 1.1rem; padding-right: 1.1rem; }
+.cruce-calc { color: var(--suave); }
 .pestanas { display: flex; gap: .4rem; flex-wrap: wrap; }
 .pestanas .chip { padding: .45rem 1rem; font-weight: 600; }
 .asis-opciones { display: flex; flex-wrap: wrap; gap: .3rem; }
@@ -391,6 +399,14 @@ label.interruptor { font-size: 1.02rem; }
 .lector-resultado .ok { color: var(--ok); }
 .lector-resultado .mal { color: var(--peligro); }
 .lector-resultado em { font-style: normal; font-size: .82rem; }
+.movil-dialogo { display: flex; gap: 1rem; align-items: flex-start; flex-wrap: wrap; }
+.movil-qr { width: 230px; max-width: 100%; flex-shrink: 0; background: #fff; border: 1px solid var(--borde); border-radius: 8px; }
+.movil-qr svg { display: block; width: 100%; height: auto; }
+.movil-pasos { flex: 1; min-width: 220px; margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: .45rem; }
+.movil-ultimo { font-weight: 700; padding: .5rem .7rem; border-radius: 8px; background: #f1f5f9; color: var(--suave); }
+.movil-ultimo.ok { background: var(--ok-claro); color: #166534; }
+.aviso-movil { font-weight: 700; padding: .7rem .9rem; border-radius: 8px; background: var(--aviso-claro); color: #92400e; }
+#modal code { word-break: break-all; }
 
 /* ---------- Ticket ---------- */
 .ticket { font-family: ui-monospace, "Courier New", monospace; font-size: 12px; color: #000; line-height: 1.35; }

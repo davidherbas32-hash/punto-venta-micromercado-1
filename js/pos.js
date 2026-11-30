@@ -352,14 +352,16 @@ var POS = (function () {
   /**
    * Código recibido del lector (llamado por Lector). `prefijo` es lo que había escrito en el
    * buscador antes de escanear (p. ej. "3*" para agregar 3 unidades).
+   * op.remoto = viene del teléfono (no toca el buscador ni el foco); op.cantidad = cantidad fija.
    */
-  function escaneado(texto, prefijo) {
+  function escaneado(texto, prefijo, op) {
+    op = op || {};
     var o = DB.lector();
     var input = U.$('#pos-buscar');
     var mult = o.multiplicador ? multiplicador(prefijo) : null;
-    var cantidad = mult && !mult.resto ? mult.cantidad : 1;
+    var cantidad = op.cantidad > 0 ? U.r3(op.cantidad) : mult && !mult.resto ? mult.cantidad : 1;
     var r = buscarCodigo(texto);
-    input.value = '';
+    if (!op.remoto) input.value = '';
     resaltado = 0;
     if (!r.producto) {
       var msg = 'Código no encontrado: ' + (r.codigo || texto.trim());
@@ -367,7 +369,7 @@ var POS = (function () {
       U.toast(msg, 'error');
       Lector.pitar(false);
       renderProductos();
-      input.focus();
+      if (!op.remoto) input.focus();
       return false;
     }
     avisoLector('');
@@ -380,7 +382,7 @@ var POS = (function () {
     }
     Lector.pitar(ok);
     renderProductos();
-    input.focus();
+    if (!op.remoto) input.focus();
     return ok;
   }
 

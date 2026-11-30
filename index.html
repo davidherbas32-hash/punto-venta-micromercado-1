@@ -47,6 +47,7 @@
         <span class="cab-icono" id="cab-icono" aria-hidden="true">🛡️</span>
         <strong id="cab-titulo">Panel de Administración</strong>
         <span class="cab-lector" id="cab-lector" title="Lector de códigos (QR / barras) activado en Configuración" hidden>Lector: activo</span>
+        <button type="button" class="cab-movil" id="cab-movil" title="Usar el teléfono como lector de códigos" hidden>📱 Conectar teléfono</button>
         <span class="cab-sync" id="cab-sync" role="status" aria-live="polite" hidden></span>
       </div>
       <div class="cab-usuario">
@@ -296,7 +297,9 @@
             <label>Desde <input type="date" id="ing-desde"></label>
             <label>Hasta <input type="date" id="ing-hasta"></label>
             <input type="search" id="ing-buscar" placeholder="Buscar producto, nota o usuario" aria-label="Buscar ingresos">
+            <button type="button" class="btn primario btn-actualizar" id="ing-actualizar">ACTUALIZAR INGRESOS</button>
           </div>
+          <div id="ing-tarjetas" class="tarjetas"></div>
           <div class="tabla-scroll">
             <table class="tabla" id="ing-tabla">
               <thead>
@@ -335,7 +338,9 @@
               <option value="ingreso">Solo ingresos</option>
               <option value="egreso">Solo egresos</option>
             </select>
+            <button type="button" class="btn primario btn-actualizar" id="mov-actualizar">ACTUALIZAR INGRESOS</button>
           </div>
+          <p class="nota" id="mov-periodo"></p>
           <div class="tabla-scroll">
             <table class="tabla" id="mov-tabla">
               <thead>
@@ -470,6 +475,9 @@
               <label class="check"><input type="checkbox" name="autoAgregar"> <span>Agregar automáticamente al escanear</span></label>
               <label class="check"><input type="checkbox" name="sonido"> <span>Sonido al escanear</span></label>
               <label class="check"><input type="checkbox" name="multiplicador"> <span>Cantidad con multiplicador (escriba <kbd>3*</kbd> y escanee para agregar 3 unidades)</span></label>
+              <label class="check"><input type="checkbox" name="telefono"> <span><strong>Usar teléfono como lector</strong>
+                (la cámara del celular lee los códigos y los envía a la caja por WiFi)</span></label>
+              <p class="nota" id="lector-telefono-nota"></p>
               <div class="fila-campos">
                 <label>El lector termina el código con
                   <select name="sufijo"><option value="Enter">Enter</option><option value="Tab">Tab</option></select></label>
@@ -508,6 +516,8 @@
   <script src="js/ticket.js"></script>
   <script src="js/pos.js"></script>
   <script src="js/lector.js"></script>
+  <script src="js/vendor/qrcode.js"></script>
+  <script src="js/telefono.js"></script>
   <script src="js/productos.js"></script>
   <script src="js/ventas.js"></script>
   <script src="js/caja.js"></script>

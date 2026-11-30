@@ -17,7 +17,7 @@ var Config = (function () {
   }
 
   /* ---------- Lector de códigos (QR / barras) ---------- */
-  var CHECKS_LECTOR = ['activo', 'autoAgregar', 'sonido', 'multiplicador'];
+  var CHECKS_LECTOR = ['activo', 'autoAgregar', 'sonido', 'multiplicador', 'telefono'];
   var NUMEROS_LECTOR = ['minLargo', 'msMax'];
   var prueba = []; // Momentos de cada carácter recibido en "Probar lector"
 
@@ -28,10 +28,14 @@ var Config = (function () {
     CHECKS_LECTOR.forEach(function (k) { campoLector(k).checked = !!l[k]; });
     NUMEROS_LECTOR.forEach(function (k) { campoLector(k).value = l[k]; });
     campoLector('sufijo').value = l.sufijo;
-    U.$('#lector-opciones').classList.toggle('apagado', !l.activo);
+    U.$('#lector-opciones').classList.toggle('apagado', !l.activo && !l.telefono);
+    U.$('#lector-telefono-nota').textContent = !Telefono.disponible()
+      ? 'El teléfono como lector está disponible solo en el programa de escritorio (PuntoVenta.exe).'
+      : l.telefono ? 'En la caja aparece el botón “📱 Conectar teléfono” con el código QR para el celular.' : '';
   }
 
   function guardarLector() {
+    var antes = DB.lector().telefono;
     var nuevo = { sufijo: campoLector('sufijo').value };
     CHECKS_LECTOR.forEach(function (k) { nuevo[k] = campoLector(k).checked; });
     NUMEROS_LECTOR.forEach(function (k) { nuevo[k] = campoLector(k).value; });
@@ -39,6 +43,7 @@ var Config = (function () {
       DB.guardarLector(nuevo);
     } catch (err) { U.toast(err.message, 'error'); renderLector(); return; }
     renderLector();
+    if (antes && !DB.lector().telefono) Telefono.apagarServidor(); // Cierra el acceso por la red local
     App.actualizarEstado();
     U.toast(DB.lector().activo ? 'Lector de códigos activado. Opciones guardadas.' : 'Lector de códigos desactivado.');
   }
