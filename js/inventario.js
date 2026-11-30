@@ -442,8 +442,12 @@ var Ingresos = (function () {
     ingreso: { txt: 'Ingreso', clase: 'ok' },
     alta: { txt: 'Alta', clase: 'tipo-alta' },
     ajuste: { txt: 'Ajuste de stock', clase: 'tipo-ajuste' },
-    precio: { txt: 'Cambio de precio', clase: 'tipo-precio' }
+    precio: { txt: 'Cambio de precio', clase: 'tipo-precio' },
+    datos: { txt: 'Edición de datos', clase: 'tipo-datos' },
+    baja: { txt: 'Baja de producto', clase: 'tipo-baja' }
   };
+  /** Registros sin cantidad ni monto (solo informan un cambio). */
+  function informativo(tipo) { return tipo === 'precio' || tipo === 'datos' || tipo === 'baja'; }
   function tipoDe(i) { return TIPOS[i.tipo] ? i.tipo : 'ingreso'; }
   /** ¿Suma al monto total al costo? (ingresos de mercadería y altas con stock inicial) */
   function esEntrada(i) { var t = tipoDe(i); return t === 'ingreso' || t === 'alta'; }
@@ -490,7 +494,8 @@ var Ingresos = (function () {
   function filaHtml(i) {
     var tipo = tipoDe(i);
     var precio = tipo === 'precio';
-    var cantidad = precio ? '—' : cantReg(i, i.cantidad, tipo === 'ajuste');
+    var info = informativo(tipo);
+    var cantidad = info ? '—' : cantReg(i, i.cantidad, tipo === 'ajuste');
     var clsCant = tipo === 'ajuste' ? (i.cantidad < 0 ? ' txt-peligro' : ' txt-ok') : '';
     return '<tr data-tipo="' + e(tipo) + '"><td class="ing-fecha">' + e(U.fmtFecha(i.fecha)) + '</td>' +
       '<td><span class="badge ' + TIPOS[tipo].clase + '">' + e(TIPOS[tipo].txt) + '</span></td>' +
@@ -498,9 +503,9 @@ var Ingresos = (function () {
       (i.detalle ? '<br><small class="nota">' + e(i.detalle) + '</small>' : '') + '</td>' +
       '<td class="num' + clsCant + '">' + e(cantidad) + '</td>' +
       '<td class="num">' + (hayStock(i) ? e(cantReg(i, i.stockAnterior) + ' → ' + cantReg(i, i.stockNuevo)) : '—') + '</td>' +
-      '<td class="num">' + (precio ? cambiosPrecio(i).map(e).join('<br>') : e(U.fmt(i.costo))) + '</td>' +
+      '<td class="num">' + (precio ? cambiosPrecio(i).map(e).join('<br>') : info ? '—' : e(U.fmt(i.costo))) + '</td>' +
       '<td class="num' + (tipo === 'ajuste' ? ' txt-suave' : '') + '"' + (tipo === 'ajuste' ? ' title="Valor del ajuste al costo (no suma al monto ingresado)"' : '') + '>' +
-      (precio ? '—' : e(U.fmt(i.monto))) + '</td>' +
+      (info ? '—' : e(U.fmt(i.monto))) + '</td>' +
       '<td>' + e(i.usuarioNombre || '—') + '</td>' +
       '<td>' + e(i.nota || '') + '</td></tr>';
   }
@@ -601,10 +606,10 @@ var Ingresos = (function () {
       filas: [['Fecha y hora', 'Tipo', 'Código', 'Producto', 'Cantidad', 'Unidad', 'Stock anterior', 'Stock nuevo', 'Costo unitario', 'Monto',
         'Precio compra anterior', 'Precio compra nuevo', 'Precio venta anterior', 'Precio venta nuevo', 'Usuario', 'Notas', 'Presentación']]
         .concat(lista.map(function (i) {
-          var precio = tipoDe(i) === 'precio';
+          var precio = informativo(tipoDe(i));
           return [U.fmtFecha(i.fecha), TIPOS[tipoDe(i)].txt, i.codigo || '', i.nombre, precio ? '' : i.cantidad,
             DB.UNIDADES[i.unidad] || DB.UNIDADES.unidad, num(i.stockAnterior), num(i.stockNuevo), i.costo, precio ? '' : i.monto,
-            precio ? i.compraAnterior : '', precio ? i.compraNueva : '', precio ? i.ventaAnterior : '', precio ? i.ventaNueva : '',
+            precio ? num(i.compraAnterior) : '', precio ? num(i.compraNueva) : '', precio ? num(i.ventaAnterior) : '', precio ? num(i.ventaNueva) : '',
             i.usuarioNombre || '', i.nota || '', i.detalle || ''];
         }))
         .concat([['', '', '', 'TOTAL INGRESOS Y ALTAS (al costo)', '', '', '', '', '', U.sum(entradas.map(function (i) { return i.monto; })), '', '', '', '', '', '', ''],

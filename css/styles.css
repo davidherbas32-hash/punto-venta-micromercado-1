@@ -538,6 +538,8 @@ fieldset.presentacion .nota { grid-column: 1 / -1; margin: 0; }
 .badge.tipo-alta { background: #e0e7ff; color: #3730a3; }
 .badge.tipo-ajuste { background: var(--aviso-claro); color: #92400e; }
 .badge.tipo-precio { background: #fce7f3; color: #9d174d; }
+.badge.tipo-datos { background: #e0f2fe; color: #075985; }
+.badge.tipo-baja { background: #f3f4f6; color: #374151; }
 .txt-suave { color: var(--texto-suave, #64748b); }
 #ing-tabla .ing-fecha, #ing-tabla .badge { white-space: nowrap; }
 .chip-rango { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .35rem; font-size: .9rem; padding: .2rem .6rem; }

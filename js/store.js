@@ -87,7 +87,7 @@ var DB = (function () {
   var UNIDADES = { unidad: 'u.', kg: 'kg', litro: 'L', metro: 'm' };
 
   /** Tipos de registro del historial de ingresos (ver registrarMovimientoStock). */
-  var TIPOS_REGISTRO = ['ingreso', 'alta', 'ajuste', 'precio'];
+  var TIPOS_REGISTRO = ['ingreso', 'alta', 'ajuste', 'precio', 'datos', 'baja'];
 
   function ahora() { return new Date().toISOString(); }
   function txt(v) { return String(v === null || v === undefined ? '' : v).trim(); }
@@ -241,26 +241,49 @@ var DB = (function () {
           }, fecha);
           registros++;
         }
-      } else {
-        limpio.creado = fecha;
-        api.data.productos.push(limpio);
-        // Historial: alta de producto con stock inicial
-        if (limpio.stock > 0) {
-          registrarMovimientoStock('alta', u, limpio, {
-            cantidad: limpio.stock, stockAnterior: 0, stockNuevo: limpio.stock,
-            costo: limpio.precioCompra, monto: U.mul(limpio.precioCompra, limpio.stock), nota: 'Alta de producto'
+        // Historial: cualquier otro cambio de datos (nombre, código, categoría, unidad, ubicación, stock mínimo)
+        var CAMPOS = [['nombre', 'Nombre'], ['codigo', 'Código'], ['categoria', 'Categoría'], ['unidad', 'Unidad'],
+          ['granel', 'A granel'], ['ubicacion', 'Ubicación'], ['stockMinimo', 'Stock mínimo']];
+        var verValor = function (k, v) {
+          if (k === 'granel') return v ? 'sí' : 'no';
+          if (k === 'stockMinimo') return String(U.r3(U.num(v)));
+          return (v === undefined || v === null || v === '') ? '(vacío)' : String(v);
+        };
+        var cambios = CAMPOS.filter(function (c) { return verValor(c[0], ant[c[0]]) !== verValor(c[0], limpio[c[0]]); })
+          .map(function (c) { return c[1] + ': ' + verValor(c[0], ant[c[0]]) + ' → ' + verValor(c[0], limpio[c[0]]); });
+        if (cambios.length) {
+          registrarMovimientoStock('datos', u, limpio, {
+            cantidad: 0, stockAnterior: limpio.stock, stockNuevo: limpio.stock, costo: limpio.precioCompra, monto: 0,
+            nota: cambios.join('; ').slice(0, 300)
           }, fecha);
           registros++;
         }
+      } else {
+        limpio.creado = fecha;
+        api.data.productos.push(limpio);
+        // Historial: alta de producto (siempre, aunque empiece con stock 0)
+        registrarMovimientoStock('alta', u, limpio, {
+          cantidad: limpio.stock, stockAnterior: 0, stockNuevo: limpio.stock,
+          costo: limpio.precioCompra, monto: U.mul(limpio.precioCompra, limpio.stock), nota: 'Alta de producto'
+        }, fecha);
+        registros++;
       }
       api.guardar(registros > 0); // Un cambio de stock o precio se escribe de inmediato
       return limpio;
     },
 
     eliminarProducto: function (id) {
-      Auth.exigirAdmin();
-      api.data.productos = api.data.productos.filter(function (p) { return p.id !== id; });
-      api.guardar();
+      var u = Auth.exigirAdmin();
+      var p = api.producto(id);
+      api.data.productos = api.data.productos.filter(function (x) { return x.id !== id; });
+      if (p) {
+        // Historial: baja del producto (queda constancia de con cuánto stock se eliminó)
+        registrarMovimientoStock('baja', u, p, {
+          cantidad: 0, stockAnterior: U.r3(U.num(p.stock)), stockNuevo: 0, costo: U.r2(U.num(p.precioCompra)), monto: 0,
+          nota: 'Producto eliminado (tenía ' + api.fmtCant(p, p.stock) + ')'
+        });
+      }
+      api.guardar(true);
     },
 
     /** Ingreso de mercadería: suma stock y deja registro (fecha, cantidad, costo, monto, usuario, notas). */
