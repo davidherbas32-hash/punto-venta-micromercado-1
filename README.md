@@ -16,8 +16,9 @@ Hecha con HTML, CSS y JavaScript puro, sin dependencias externas ni paso de comp
      `python3 -m http.server` y luego abrir `http://localhost:8000`.
 3. Inicie sesión. La primera vez use el usuario **`admin`** y la contraseña **`admin123`**:
    el programa le pedirá cambiarla de inmediato (mínimo 4 caracteres).
-4. En el primer uso se cargan automáticamente 16 productos de ejemplo
-   (arroz, azúcar, aceite, leche, pan, gaseosa, fideo, huevos, etc.).
+4. El sistema empieza **vacío**: sin productos de ejemplo, sin ventas, solo con la categoría
+   "General" y el usuario `admin`. Cargue sus categorías y productos desde **Productos** (o
+   escaneándolos en **Ingreso de mercadería**, ver abajo).
 5. Desde **Usuarios** cree una cuenta para cada cajera.
 
 > **Importante:** abriendo `index.html` directamente, los datos quedan guardados solo en el
@@ -98,7 +99,19 @@ Según el rol del usuario se abre una de dos ventanas completamente separadas:
   escanear el producto se agrega directamente al carrito. Ver **Lector de códigos (QR / barras)**.
 - Si escribe un nombre y presiona *Enter*, se agrega el primer resultado
   (use las flechas ↑ ↓ para elegir otro).
-- Filtro rápido por categoría y grilla de productos con indicador de stock bajo/agotado.
+- Filtro rápido por categoría (botones) y grilla de productos con indicador de stock bajo/agotado. Un clic en
+  el producto lo agrega. El botón **"Sin código / a granel"** muestra los productos sin código de barras
+  (pan, huevos sueltos…) y los que se venden a granel.
+- **Artículo manual** (botón **"ARTÍCULO MANUAL (F4)"**): para vender algo que no está en el catálogo,
+  escribiendo descripción, precio y cantidad. No descuenta stock; queda en la venta marcado como manual
+  (en el ticket sale "(manual)") y en los reportes su ganancia cuenta como 0 (no tiene costo). El
+  administrador lo permite o no en **Configuración → Caja** ("Permitir artículos manuales en caja",
+  activado por defecto; también se verifica en `js/store.js`).
+- **Productos a granel** (por kg, litro o metro): al agregarlos se pregunta **"¿Cuántos kg?"**, por
+  cantidad (0.5, 1.25… o con los botones rápidos ¼ ½ 1 2 5 kg) o **por monto** ("Bs 5 de arroz": se
+  calcula 5 ÷ precio = 0.625 kg y la línea vale exactamente Bs 5.00). El carrito muestra
+  "1.125 kg × Bs 8.00/kg"; el ticket, los reportes y los Excel muestran la unidad. El stock se descuenta
+  con 3 decimales sin errores de redondeo y la alerta de stock bajo funciona en kg.
 - Carrito con botones **+ / −**, cantidad editable y botón para quitar.
 - Subtotal, **descuento opcional** (monto fijo o porcentaje) y total.
 - Método de pago: **efectivo, QR, tarjeta o crédito**. El **crédito** solo se permite a un cliente
@@ -113,6 +126,15 @@ Según el rol del usuario se abre una de dos ventanas completamente separadas:
 ### 📦 Productos / Inventario
 - Alta, edición y eliminación de productos: código de barras, nombre, **categoría (elegida de la
   lista)**, **ubicación** (estante/pasillo), precio de compra, precio de venta, stock y stock mínimo.
+- **Código de barras opcional:** si se deja vacío se asigna un **código interno** correlativo (`G0001`,
+  `G0002`…) para poder buscarlo; esos productos salen en el botón "Sin código / a granel" de la caja.
+- **Unidad de venta:** unidad (por defecto), kilogramo, litro o metro, y la opción **"Se vende a granel /
+  fraccionado"** (con decimales; el precio es por kg, litro o metro). El stock se muestra con la unidad
+  ("37.500 kg").
+- **Presentación de compra** (opcional): por ejemplo "Bolsa" de 50 kg, para cargar el ingreso por bolsas
+  (ver **Ingreso de mercadería**).
+- **Con lector o teléfono en esta pantalla:** al escanear un código que existe se abre su edición; si no
+  existe, el formulario de producto nuevo con el código ya escrito (y nombre / precio si el QR los trae).
 - Muestra la ganancia por unidad al cargar precios.
 - Productos con **stock bajo resaltados** (stock ≤ stock mínimo).
 - Búsqueda, filtro por categoría y filtro "solo stock bajo".
@@ -125,14 +147,33 @@ Según el rol del usuario se abre una de dos ventanas completamente separadas:
   productos (se puede desactivar: deja de ofrecerse para productos nuevos).
 - Las categorías escritas a mano en versiones anteriores se pasan automáticamente a la lista.
 
-### 🚚 Ingreso de mercadería (historial)
+### 🚚 Ingreso de mercadería
+Arriba está el **nuevo ingreso** (una lista de productos que se van juntando antes de guardarlos):
+- Campo **"Escanee o escriba código / nombre"**: con el lector (o el teléfono) cada código escaneado agrega
+  el producto a la lista con **cantidad 1** y el **último precio de compra** como costo, y deja el cursor en
+  la cantidad. Escanear otra vez el mismo producto **suma 1** (o lo indicado con el multiplicador `3*`).
+  *Enter* en la cantidad vuelve al campo de escaneo para el siguiente producto.
+- **Sin lector:** escriba parte del nombre (o el código); aparece una lista de coincidencias que se elige con
+  **↑ ↓ y Enter** o con un clic.
+- **Código que no existe:** aparece *"El código XXX no existe. ¿Crear producto?"*. Al aceptar se abre el
+  formulario de producto con el código (y con nombre y precio si el QR los trae en JSON o URL, por ejemplo
+  `{"codigo":"777…","nombre":"Galleta","precio":3.5}`). Al guardarlo, el producto se agrega solo al ingreso.
+- En la lista se pueden cambiar la **cantidad** y el **costo unitario** de cada producto o quitarlo.
+- **Por presentación** (bolsa, caja…): con "📦 Por presentación" se escribe, por ejemplo, *1 Bolsa de 50 kg a
+  Bs 400*: se suman 50 kg y se calcula y muestra el costo por kg (Bs 8.00). Con "Recordar", la próxima vez
+  el producto entra ya como "1 Bolsa de 50 kg". La carga por unidad sigue funcionando igual.
+- **Nota / proveedor** para todo el ingreso y botón **REGISTRAR INGRESO**: guarda todos los productos de una
+  vez (cada uno queda como un ingreso propio en el historial, con la misma nota) y lo escribe en el disco
+  de inmediato.
+
+Historial:
 - Cada entrada de stock queda registrada: **fecha, producto, cantidad, costo unitario, monto,
   usuario y notas** (proveedor, factura…).
 - Muestra los ingresos del **período elegido (Desde / Hasta)**; al entrar a la pantalla se carga
   solo el **mes actual**. El botón **ACTUALIZAR INGRESOS** vuelve a cargar la lista del rango elegido.
 - Totales del período: cantidad de ingresos, productos distintos, unidades y **monto total al costo**.
-  Filtro por texto y exportación a Excel.
-- Se puede registrar un ingreso desde esta pantalla (buscando el producto) o con "+ Stock" en Productos.
+  Filtro por texto y exportación a Excel (con unidad y presentación).
+- También se puede registrar un ingreso suelto con "+ Registrar ingreso" o con "+ Stock" en Productos.
 
 ### 🔍 Conteo físico (auditoría de inventario)
 - **Iniciar un conteo** para un **período (Desde / Hasta)**, por defecto el mes actual. Para cada
@@ -199,6 +240,9 @@ Según el rol del usuario se abre una de dos ventanas completamente separadas:
 - Se incluyen en los reportes. Exportación a Excel.
 
 ### 📊 Reportes
+- Los **artículos manuales** no tienen costo: su ganancia se cuenta como 0 y el reporte lo indica con la nota
+  "artículos manuales sin costo" (en Excel: fila "Artículos manuales (sin costo, ganancia 0)" y tipo
+  "Artículo manual" en Productos vendidos).
 - Total vendido, número de ventas, **ganancia estimada**, ticket promedio, otros ingresos,
   egresos y **resultado neto** (ganancia + otros ingresos − egresos).
 - Filtros por **día o rango de fechas**, por **cajera** y por **turno** (caja).
@@ -217,18 +261,39 @@ pueden sumar y ordenar en Excel, LibreOffice o Google Sheets.
 ### ⚙️ Configuración
 - Nombre del negocio, dirección, NIT, teléfono, mensaje del ticket y
   **símbolo de moneda** (por defecto `Bs.`).
+- **Caja:** "Permitir artículos manuales en caja" (activado por defecto).
 - **Lector de códigos (QR / barras)** y **teléfono como lector** (ver las secciones de abajo).
 - **Exportar** todos los datos (incluidos los usuarios) a un archivo JSON (respaldo).
 - **Importar** un respaldo JSON (reemplaza los datos actuales; si el respaldo es de una
   versión sin usuarios, se conservan las cuentas actuales).
-- **Reiniciar datos** con doble confirmación (escribir `BORRAR`), con opción de
-  volver a cargar los productos de ejemplo. Las cuentas de usuario se conservan.
+- **Empezar de cero (borrar datos):** ver **Empezar de cero** más abajo.
+
+## Empezar de cero
+
+- Una instalación nueva empieza **vacía**: solo el usuario `admin` / `admin123` (se pide cambiar la
+  contraseña), la categoría "General" y ningún producto ni venta.
+- Para borrar todo y volver a empezar sin desinstalar: **Configuración → Zona de peligro → "Empezar de cero
+  (borrar datos)"**. Borra productos, categorías, ventas, cajas (turnos), ingresos de mercadería, ingresos y
+  egresos, clientes y deudas, empleados y asistencia, y conteos físicos. **Se conservan los usuarios y la
+  configuración** (datos del negocio, lector…). Pide escribir `BORRAR` y la **contraseña del
+  administrador**, y se guarda en la base de datos al instante. No se cargan productos de ejemplo.
+- Para una instalación **totalmente nueva** (también sin usuarios ni configuración): cierre el programa y
+  borre la carpeta `%LOCALAPPDATA%\PuntoVentaMicromercado` (escriba esa ruta en la barra del Explorador de
+  Windows). Al abrir `PuntoVenta.exe` de nuevo, todo empieza desde cero. Exporte antes un respaldo si
+  quiere conservar algo.
 
 ## Lector de códigos (QR / barras)
 
 En **Configuración → Lector de códigos (QR / barras)** el administrador activa
 **"Trabajar con lector QR / código de barras"** (viene desactivado). La opción se aplica en la
-pantalla de venta de las cajeras, que ven **"Lector: activo"** en la cabecera.
+pantalla de venta de las cajeras, que ven **"Lector: activo"** en la cabecera, y en las pantallas
+**Ingreso de mercadería** y **Productos** del administrador:
+- **Ingreso de mercadería:** cada código escaneado entra a la lista del nuevo ingreso (o suma 1 si ya está);
+  si no existe, se ofrece crear el producto (ver **Ingreso de mercadería**). El campo de escaneo conserva el
+  foco igual que en la caja, y `3*` + escaneo suma 3.
+- **Productos:** el código escaneado abre el producto, o el formulario nuevo con ese código.
+- Con una ventana abierta (por ejemplo el formulario de producto) el lector escribe en el campo que tiene el
+  cursor, como un teclado.
 
 **Requisito:** un lector **USB o Bluetooth configurado en modo teclado (HID)**, que "escribe"
 el código y termina con *Enter* (o *Tab*). La cámara de la computadora **no** se usa para leer
@@ -244,7 +309,9 @@ Con el lector activado, en la pantalla de venta:
   lector escribió en ese otro campo se borra. La escritura a mano, más lenta, no se confunde
   con un escaneo.
 - **Código no encontrado:** se muestra un aviso visible *"Código no encontrado: XXX"* con un
-  tono de error. No se hace nada más (la cajera avisa al administrador para cargar el producto).
+  tono de error. Si los artículos manuales están permitidos, el aviso trae el botón **"Agregar como
+  artículo manual"** (con la descripción ya escrita con el código); si no, la cajera avisa al administrador
+  para cargar el producto.
 - Si se escanea con el ticket de la venta anterior en pantalla, el ticket se cierra y empieza la
   siguiente venta.
 
@@ -275,8 +342,9 @@ Con el programa de escritorio (`PuntoVenta.exe`) la cámara de un celular puede 
 enviarlos a la caja por la red WiFi. (Abriendo `index.html` directamente no está disponible.)
 
 1. El administrador activa **Configuración → Lector de códigos → "Usar teléfono como lector"**.
-2. En la caja aparece el botón **"📱 Conectar teléfono"** en la cabecera. Al pulsarlo se muestra un
-   **código QR**.
+2. En la cabecera aparece el botón **"📱 Conectar teléfono"** (en la caja y también en la ventana del
+   administrador). Al pulsarlo se muestra un **código QR**. La caja se conecta sola al iniciar sesión; el
+   administrador, al pulsar el botón.
 3. La primera vez, Windows puede preguntar si permite el acceso a la red de `PuntoVenta.exe`
    (**Firewall de Windows**): marque **Redes privadas** y pulse **"Permitir acceso"**. Si lo
    rechazó por error, permítalo en *Panel de control → Firewall de Windows Defender → Permitir una
@@ -290,6 +358,16 @@ enviarlos a la caja por la red WiFi. (Abriendo `index.html` directamente no est�
    Code 39) o QR. Cada código leído vibra, suena y se agrega al carrito de la caja; el botón de la
    cabecera cambia a **"📱 Teléfono conectado"**.
 
+**En la ventana del administrador** los códigos del teléfono van a la pantalla abierta: **Ingreso de
+mercadería** (se suman al nuevo ingreso, con la cantidad elegida en el teléfono) o **Productos** (abre el
+producto o crea uno nuevo con ese código). En otras pantallas se avisa *"Abra Ingreso de mercadería o
+Productos para usar el lector"*.
+
+**Una sola ventana recibe los códigos:** la última que activó el teléfono. Si el administrador pulsa
+"Conectar teléfono" mientras la caja lo usa (o al revés), la otra ventana deja de recibir y su botón muestra
+**"📱 Teléfono conectado a otra ventana"**; pulsándolo, vuelve a tomar el teléfono (hay que escanear de nuevo
+el código QR con el celular).
+
 En el teléfono también hay botones de **cantidad** (x2, x3, x5… para el próximo código), un campo
 para **escribir el código a mano**, **linterna** (si el teléfono la tiene) y la lista de códigos
 enviados. El mismo código no se repite si se lee dos veces en menos de 2 segundos.
@@ -301,6 +379,17 @@ opción el acceso por la red se cierra.
 > como un teclado Bluetooth o por WiFi (busque *"barcode scanner keyboard"* en la tienda de
 > aplicaciones). Con ellas se usa la opción normal "Trabajar con lector QR / código de barras".
 
+## Trabajar sin lector
+
+Todo funciona también sin lector de códigos ni teléfono:
+- **Venta:** escriba parte del nombre (o el código) en el buscador; la grilla muestra las coincidencias.
+  Con **↑ ↓** elige y con **Enter** agrega (o haga clic en el producto). Los **botones de categoría** y el
+  botón **"Sin código / a granel"** muestran los productos para tocarlos directamente (pan, huevos sueltos,
+  arroz a granel…). Lo que no está en el catálogo se vende con **ARTÍCULO MANUAL (F4)**.
+- **Ingreso de mercadería:** escriba parte del nombre en "Escanee o escriba código / nombre", elija de la
+  lista con ↑ ↓ y Enter (o clic), ajuste cantidad y costo y pulse **REGISTRAR INGRESO**.
+- **Productos:** el código de barras es opcional (sin código se asigna uno interno `G0001`…).
+
 ## Atajos de teclado
 
 | Tecla | Acción |
@@ -308,6 +397,7 @@ opción el acceso por la red se cierra.
 | `F1`  | **COBRAR** la venta actual |
 | `F9`  | Cobrar (se mantiene por costumbre) |
 | `F2`  | Ir a Venta y enfocar el buscador (cajeras) |
+| `F4`  | **ARTÍCULO MANUAL**: vender algo que no está en el catálogo (si está permitido) |
 | `Supr` | **QUITAR ITEM**: quita el ítem elegido del carrito |
 | `Esc` | Cerrar ventanas; en el buscador con texto, lo limpia; si no, **LIMPIAR TODO** el carrito (con confirmación) |
 | `↑` / `↓` | Con texto en el buscador: elegir producto de la lista. Sin texto: elegir ítem del carrito |
@@ -338,10 +428,10 @@ css/movil.css       Estilos de la página del teléfono
 movil.html          Página del teléfono como lector de códigos (servida por el lanzador en la red local)
 js/utils.js         Utilidades: escape HTML, dinero, fechas, modales, avisos
 js/sha256.js        SHA-256 en JavaScript puro (contraseñas)
-js/store.js         Datos y persistencia en localStorage, migraciones, productos de ejemplo, permisos
+js/store.js         Datos y persistencia en localStorage, migraciones, permisos, ventas (incluye artículos manuales y a granel)
 js/persistencia.js  Guardado en la base de datos del lanzador (/__datos), revisión y reintentos
 js/lector.js        Lector de códigos QR / barras: detección de escaneo, foco, sonido y QR con URL/JSON
-js/telefono.js      Teléfono como lector (lado de la caja): activar, código QR y recepción de escaneos
+js/telefono.js      Teléfono como lector (caja y administrador): activar, código QR, recepción de escaneos y una sola ventana a la vez
 js/movil.js         Página del teléfono: cámara, decodificación, envío de códigos
 js/vendor/          zxing.min.js (@zxing/library, Apache 2.0) y qrcode.js (qrcode-generator, MIT), con sus licencias
 js/xlsx.js          Generador de archivos Excel (.xlsx) sin librerías
@@ -355,7 +445,7 @@ js/reportes.js      Reportes
 js/config.js        Configuración y respaldo
 js/usuarios.js      Administración de usuarios
 js/categorias.js    Categorías de productos
-js/inventario.js    Historial de ingresos de mercadería y conteo físico
+js/inventario.js    Ingreso de mercadería (lote con lector, teléfono o búsqueda; presentaciones), historial y conteo físico
 js/movimientos.js   Ingresos y egresos de caja
 js/clientes.js      Clientes, crédito y abonos
 js/empleados.js     Empleados y asistencia

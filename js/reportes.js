@@ -53,11 +53,11 @@ var Reportes = (function () {
     var anuladas = todas.length - ventas.length;
 
     var total = U.sum(ventas.map(function (v) { return v.total; }));
-    var costo = U.sum(ventas.map(function (v) {
-      return U.sum(v.items.map(function (l) { return U.mul(l.costo || 0, l.cantidad); }));
-    }));
+    // Artículos manuales: sin costo conocido, su ganancia cuenta como 0 (DB.costoLinea toma su importe como costo)
+    var manual = DB.importeManual(ventas);
+    var costo = U.sub(U.sum(ventas.map(DB.costoVenta)), manual); // Costo de los productos del catálogo
     var descuentos = U.sum(ventas.map(function (v) { return v.descuento || 0; }));
-    var ganancia = U.sub(total, costo);
+    var ganancia = U.sub(U.sub(total, costo), manual);
     var ticketProm = ventas.length ? U.r2(total / ventas.length) : 0;
     var metodos = { efectivo: 0, qr: 0, tarjeta: 0, credito: 0 };
     ventas.forEach(function (v) { metodos[v.metodo] = U.sum([metodos[v.metodo] || 0, v.total]); });
@@ -74,7 +74,7 @@ var Reportes = (function () {
       }
       porUsuario[k].cantidad++;
       porUsuario[k].total = U.sum([porUsuario[k].total, v.total]);
-      porUsuario[k].ganancia = U.sum([porUsuario[k].ganancia, U.sub(v.total, U.sum(v.items.map(function (l) { return U.mul(l.costo || 0, l.cantidad); })))]);
+      porUsuario[k].ganancia = U.sum([porUsuario[k].ganancia, U.sub(v.total, DB.costoVenta(v))]);
     });
     var cajeras = Object.keys(porUsuario).map(function (k) { return porUsuario[k]; }).sort(function (a, b) { return b.total - a.total; });
 
@@ -85,7 +85,7 @@ var Reportes = (function () {
       if (!porDia[k]) porDia[k] = { fecha: k, cantidad: 0, total: 0, ganancia: 0 };
       porDia[k].cantidad++;
       porDia[k].total = U.sum([porDia[k].total, v.total]);
-      porDia[k].ganancia = U.sum([porDia[k].ganancia, U.sub(v.total, U.sum(v.items.map(function (l) { return U.mul(l.costo || 0, l.cantidad); })))]);
+      porDia[k].ganancia = U.sum([porDia[k].ganancia, U.sub(v.total, DB.costoVenta(v))]);
     });
     var dias = Object.keys(porDia).sort().map(function (k) { return porDia[k]; });
 
@@ -115,7 +115,7 @@ var Reportes = (function () {
 
     return {
       desde: desde, hasta: hasta, cajera: cajera, turno: turno, ventas: ventas, anuladas: anuladas, total: total, costo: costo,
-      descuentos: descuentos, ganancia: ganancia, ticketProm: ticketProm, metodos: metodos, productos: productos, cajeras: cajeras,
+      descuentos: descuentos, ganancia: ganancia, manual: manual, ticketProm: ticketProm, metodos: metodos, productos: productos, cajeras: cajeras,
       dias: dias, turnos: turnos, movimientos: movs, mov: mov, abonos: abonos, totalAbonos: totalAbonos, neto: neto
     };
   }
@@ -163,7 +163,9 @@ var Reportes = (function () {
       (d.totalAbonos ? '<tr><td>Abonos de clientes cobrados</td><td class="num txt-ok">' + e(U.fmt(d.totalAbonos)) + '</td></tr>' : '') +
       '</tbody></table>' +
       '<p class="nota">Ganancia = ventas − costo (precio de compra al momento de cada venta). ' +
-      'Resultado neto = ganancia + otros ingresos − egresos.</p></div>' +
+      'Resultado neto = ganancia + otros ingresos − egresos.</p>' +
+      (d.manual ? '<p class="nota aviso" id="rep-nota-manual">Incluye ' + e(U.fmt(d.manual)) + ' en artículos manuales sin costo: ' +
+        'su ganancia se cuenta como 0.</p>' : '') + '</div>' +
       '<div class="panel"><h2>Ventas por cajera</h2>' +
       tabla('rep-cajeras', '<th>Cajera</th><th class="num">N° ventas</th><th class="num">Total</th><th class="num">Ganancia</th>',
         d.cajeras.map(function (c) {
@@ -187,12 +189,12 @@ var Reportes = (function () {
       tabla('rep-top', '<th>Producto</th><th class="num">Cant.</th><th class="num">Importe</th>', top.map(function (t) {
         var pct = Math.max(4, Math.round(t.cantidad / maxCant * 100));
         return '<tr><td>' + e(t.nombre) + '<div class="barra"><span style="width:' + pct + '%"></span></div></td>' +
-          '<td class="num">' + e(U.fmtCant(t.cantidad)) + '</td><td class="num">' + e(U.fmt(t.importe)) + '</td></tr>';
+          '<td class="num">' + e(Ticket.cantidadLinea(t)) + '</td><td class="num">' + e(U.fmt(t.importe)) + '</td></tr>';
       }), 'Sin ventas en el período.') + '</div>' +
       '<div class="panel"><h2>Productos con stock bajo</h2>' +
       tabla('rep-bajo', '<th>Producto</th><th class="num">Stock</th><th class="num">Mínimo</th>', bajos.map(function (p) {
-        return '<tr class="fila-bajo"><td>' + e(p.nombre) + '</td><td class="num">' + e(U.fmtCant(p.stock)) +
-          '</td><td class="num">' + e(U.fmtCant(p.stockMinimo)) + '</td></tr>';
+        return '<tr class="fila-bajo"><td>' + e(p.nombre) + '</td><td class="num">' + e(DB.fmtCant(p, p.stock)) +
+          '</td><td class="num">' + e(DB.fmtCant(p, p.stockMinimo)) + '</td></tr>';
       }), 'Todos los productos tienen stock suficiente.') +
       '</div></div>';
     U.$('#rep-contenido').innerHTML = html;
@@ -218,6 +220,7 @@ var Reportes = (function () {
           ['Total vendido', M(d.total)],
           ['Descuentos otorgados', M(d.descuentos)],
           ['Costo de lo vendido', M(d.costo)],
+          ['Artículos manuales (sin costo, ganancia 0)', M(d.manual)],
           ['Ganancia estimada', M(d.ganancia)],
           ['Ticket promedio', M(d.ticketProm)],
           ['Ventas en efectivo', M(d.metodos.efectivo)],
@@ -246,8 +249,9 @@ var Reportes = (function () {
       },
       {
         nombre: 'Productos vendidos', moneda: [3, 4, 5],
-        filas: [['Código', 'Producto', 'Cantidad', 'Importe', 'Costo', 'Ganancia']].concat(d.productos.map(function (p) {
-          return [p.codigo, p.nombre, p.cantidad, p.importe, p.costo, U.sub(p.importe, p.costo)];
+        filas: [['Código', 'Producto', 'Cantidad', 'Importe', 'Costo', 'Ganancia', 'Unidad', 'Tipo']].concat(d.productos.map(function (p) {
+          return [p.manual ? 'MANUAL' : p.codigo, p.nombre, p.cantidad, p.importe, p.manual ? '' : p.costo, U.sub(p.importe, p.costo),
+            DB.UNIDADES[p.unidad] || DB.UNIDADES.unidad, p.manual ? 'Artículo manual (sin costo)' : 'Catálogo'];
         }))
       },
       {

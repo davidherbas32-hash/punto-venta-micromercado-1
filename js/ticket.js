@@ -8,13 +8,23 @@ var Ticket = (function () {
 
   function numero(v) { return String(v.numero).padStart(6, '0'); }
 
+  /** Cantidad de una línea vendida con su unidad: "1.250 kg", "3 L" o "2". */
+  function cantidadLinea(l) {
+    var u = l.unidad && DB.UNIDADES[l.unidad] && l.unidad !== 'unidad' ? ' ' + DB.UNIDADES[l.unidad] : '';
+    return (l.granel ? U.r3(l.cantidad).toFixed(3) : U.fmtCant(l.cantidad)) + u;
+  }
+
+  /** Nombre de una línea vendida ("(manual)" si no es del catálogo). */
+  function nombreLinea(l) { return l.manual ? l.nombre + ' (manual)' : l.nombre; }
+
   /** HTML del ticket para una venta. */
   function html(v) {
     var c = DB.data.config;
     var e = U.esc;
     var filas = v.items.map(function (l) {
-      return '<tr><td colspan="3" class="t-nombre">' + e(l.nombre) + '</td></tr>' +
-        '<tr><td>' + e(U.fmtCant(l.cantidad)) + ' x ' + e(U.r2(l.precio).toFixed(2)) + '</td>' +
+      var u = l.unidad && l.unidad !== 'unidad' ? '/' + (DB.UNIDADES[l.unidad] || '') : '';
+      return '<tr><td colspan="3" class="t-nombre">' + e(nombreLinea(l)) + '</td></tr>' +
+        '<tr><td>' + e(cantidadLinea(l)) + ' x ' + e(U.r2(l.precio).toFixed(2) + u) + '</td>' +
         '<td></td><td class="t-der">' + e(U.r2(l.subtotal).toFixed(2)) + '</td></tr>';
     }).join('');
     return '<div class="ticket">' +
@@ -81,5 +91,5 @@ var Ticket = (function () {
     });
   }
 
-  return { html: html, imprimir: imprimir, imprimirHtml: imprimirHtml, mostrar: mostrar, nombreMetodo: nombreMetodo, numero: numero };
+  return { cantidadLinea: cantidadLinea, nombreLinea: nombreLinea, html: html, imprimir: imprimir, imprimirHtml: imprimirHtml, mostrar: mostrar, nombreMetodo: nombreMetodo, numero: numero };
 })();

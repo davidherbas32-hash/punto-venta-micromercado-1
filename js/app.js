@@ -236,6 +236,12 @@ var App = (function () {
       var b = U.$('#pos-buscar');
       b.focus();
       b.select();
+    } else if (ev.key === 'F4' && cajero) {
+      // F4 = artículo manual (fuera del catálogo), si el administrador lo permite
+      ev.preventDefault();
+      if (U.modalAbierto()) return;
+      if (actual !== 'venta') ir('venta');
+      POS.articuloManual('');
     } else if ((ev.key === 'F1' || ev.key === 'F9') && cajero) {
       // F1 = Cobrar (como en MICROMARK); F9 se mantiene por costumbre
       ev.preventDefault();

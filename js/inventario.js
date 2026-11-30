@@ -8,9 +8,405 @@ function mesActual(selDesde, selHasta) {
   U.$(selHasta).value = U.fechaInput(hoy);
 }
 
-/* ---------- Ingreso de mercadería ---------- */
+/* ---------- Ingreso de mercadería ----------
+   Arriba, el ingreso en curso (lote): con el lector, el teléfono o escribiendo el nombre/código se van
+   juntando productos con su cantidad y costo (o por presentación de compra: "1 Bolsa de 50 kg a Bs 400"
+   → 50 kg a Bs 8.00/kg). "REGISTRAR INGRESO" guarda todo junto (un ingreso por producto, una sola
+   escritura inmediata). Abajo, el historial de ingresos del período. */
 var Ingresos = (function () {
   function e(s) { return U.esc(s); }
+  var lote = [];     // [{productoId, modo: 'unidad'|'paquete', cantidad, costo, paquetes, paqNombre, contenido, precioPaq, recordar}]
+  var actual = null; // productoId de la fila abierta (la última escaneada)
+  var sugerencias = [];
+  var marcada = 0;   // Sugerencia elegida con ↑ ↓
+  var MAX_SUGERENCIAS = 8;
+
+  /* ---------- Lote (ingreso en curso) ---------- */
+  function filaLote(id) { return lote.find(function (x) { return x.productoId === id; }) || null; }
+
+  /** Cantidad y costo unitario efectivos de una fila (en modo presentación se calculan). */
+  function efectivo(x) {
+    if (x.modo === 'paquete') {
+      var cont = U.num(x.contenido), paq = U.num(x.paquetes);
+      var cantidad = U.r3(paq * cont);
+      var costo = cont > 0 ? U.r2(U.num(x.precioPaq) / cont) : 0;
+      return { cantidad: cantidad, costo: costo, monto: U.r2(U.num(x.precioPaq) * paq) };
+    }
+    var c = U.r3(U.num(x.cantidad));
+    var k = U.r2(U.num(x.costo));
+    return { cantidad: c, costo: k, monto: U.mul(k, c) };
+  }
+
+  /** Texto de la presentación de una fila: "2 Bolsa de 50 kg a Bs. 400.00". */
+  function detallePaquete(x, p) {
+    return U.fmtCant(U.num(x.paquetes)) + ' ' + (x.paqNombre || 'Paquete') + ' de ' + U.fmtCant(U.num(x.contenido)) + ' ' +
+      DB.unidad(p) + ' a ' + U.fmt(U.num(x.precioPaq));
+  }
+
+  /**
+   * Agrega un producto al ingreso en curso (o suma a su fila si ya está).
+   * op.enfocar = deja el cursor en la cantidad de la fila.
+   */
+  function agregarALote(id, cantidad, op) {
+    op = op || {};
+    var p = DB.producto(id);
+    if (!p) return;
+    cantidad = cantidad > 0 ? U.r3(cantidad) : 1;
+    var x = filaLote(id);
+    if (x) {
+      if (x.modo === 'paquete') x.paquetes = U.fmtCant(U.sumaCant(U.num(x.paquetes), cantidad));
+      else x.cantidad = U.fmtCant(U.sumaCant(U.num(x.cantidad), cantidad));
+      lote.splice(lote.indexOf(x), 1);
+    } else {
+      x = { productoId: id, modo: 'unidad', cantidad: U.fmtCant(cantidad), costo: p.precioCompra ? p.precioCompra.toFixed(2) : '' };
+      if (p.presentacion) {
+        // Presentación de compra recordada: "1 Bolsa de 50 kg" con el precio de la última compra
+        x.modo = 'paquete';
+        x.paquetes = U.fmtCant(cantidad);
+        x.paqNombre = p.presentacion.nombre;
+        x.contenido = U.fmtCant(p.presentacion.contenido);
+        x.precioPaq = p.precioCompra ? U.mul(p.precioCompra, p.presentacion.contenido).toFixed(2) : '';
+        x.recordar = true;
+      }
+    }
+    lote.unshift(x);
+    actual = id;
+    renderLote();
+    if (op.enfocar) enfocarFila(id);
+  }
+
+  function enfocarFila(id) {
+    var campo = U.$('#ing-lote tr[data-id="' + id + '"] ' + (filaLote(id) && filaLote(id).modo === 'paquete' ? '.lote-paquetes' : '.lote-cant'));
+    if (campo) { campo.focus(); campo.select(); }
+  }
+
+  function renderLote() {
+    lote = lote.filter(function (x) { return DB.producto(x.productoId); });
+    var tbody = U.$('#ing-lote tbody');
+    if (!lote.length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="vacio">Escanee o busque un producto para empezar el ingreso.</td></tr>';
+    } else {
+      tbody.innerHTML = lote.map(function (x) {
+        var p = DB.producto(x.productoId);
+        var ef = efectivo(x);
+        var paq = x.modo === 'paquete';
+        var u = DB.unidad(p);
+        return '<tr data-id="' + e(p.id) + '" class="' + (x.productoId === actual ? 'fila-actual' : '') + '">' +
+          '<td class="mono">' + e(p.codigo || '—') + '</td>' +
+          '<td>' + e(p.nombre) + (p.granel ? ' <span class="badge aviso">a granel</span>' : '') +
+          '<div><button type="button" class="enlace" data-acc="modo">' + (paq ? '↩ Ingresar por ' + e(u === 'u.' ? 'unidad' : u) : '📦 Por presentación (bolsa, caja…)') + '</button></div>' +
+          (paq ? '<div class="paq-campos">' +
+            '<label>Cant. <input type="text" inputmode="decimal" class="input-cant lote-paquetes" value="' + e(x.paquetes) + '" aria-label="Cantidad de presentaciones"></label>' +
+            '<label>Presentación <input type="text" class="lote-paq-nombre" maxlength="30" value="' + e(x.paqNombre || '') + '" placeholder="Bolsa"></label>' +
+            '<label>de <input type="text" inputmode="decimal" class="input-cant lote-contenido" value="' + e(x.contenido || '') + '" aria-label="Contenido"> ' + e(u) + '</label>' +
+            '<label>a <input type="text" inputmode="decimal" class="input-costo lote-precio-paq" value="' + e(x.precioPaq || '') + '" aria-label="Precio de cada presentación"> c/u</label>' +
+            '<label class="check"><input type="checkbox" class="lote-recordar"' + (x.recordar ? ' checked' : '') + '> Recordar</label>' +
+            '</div>' : '') + '</td>' +
+          '<td class="num">' + e(DB.fmtCant(p, p.stock)) + '</td>' +
+          '<td class="num">' + (paq
+            ? '<strong class="lote-cant-calc">' + e(DB.fmtCant(p, ef.cantidad)) + '</strong>'
+            : '<input type="text" inputmode="decimal" class="input-cant lote-cant" value="' + e(x.cantidad) + '" aria-label="Cantidad de ' + e(p.nombre) + '">' +
+              (u !== 'u.' ? ' ' + e(u) : '')) + '</td>' +
+          '<td class="num">' + (paq
+            ? '<strong class="lote-costo-calc">' + e(U.fmt(ef.costo)) + '/' + e(u) + '</strong>'
+            : '<input type="text" inputmode="decimal" class="input-costo lote-costo" value="' + e(x.costo) + '" aria-label="Costo unitario de ' + e(p.nombre) + '">') + '</td>' +
+          '<td class="num lote-sub">' + e(U.fmt(ef.monto)) + '</td>' +
+          '<td><button type="button" class="btn-quitar" data-acc="quitar" aria-label="Quitar" title="Quitar">✕</button></td></tr>';
+      }).join('');
+    }
+    totalLote();
+  }
+
+  function totalLote() {
+    var monto = U.sum(lote.map(function (x) { return efectivo(x).monto; }));
+    U.$('#ing-lote-total').innerHTML = lote.length
+      ? e(lote.length + ' producto(s)') + ' · Total al costo: <strong>' + e(U.fmt(monto)) + '</strong>' : '';
+    U.$('#ing-lote-registrar').disabled = !lote.length;
+    U.$('#ing-lote-vaciar').disabled = !lote.length;
+  }
+
+  /** Actualiza los cálculos de una fila sin volver a dibujarla (para no perder el foco al escribir). */
+  function recalcularFila(tr, x) {
+    var p = DB.producto(x.productoId);
+    var ef = efectivo(x);
+    U.$('.lote-sub', tr).textContent = U.fmt(ef.monto);
+    var c = U.$('.lote-cant-calc', tr);
+    if (c) c.textContent = DB.fmtCant(p, ef.cantidad);
+    var k = U.$('.lote-costo-calc', tr);
+    if (k) k.textContent = U.fmt(ef.costo) + '/' + DB.unidad(p);
+    totalLote();
+  }
+
+  function registrarLote() {
+    if (!lote.length) { U.toast('Agregue productos al ingreso.', 'error'); U.$('#ing-scan').focus(); return; }
+    var items = lote.map(function (x) {
+      var p = DB.producto(x.productoId);
+      var ef = efectivo(x);
+      var it = { productoId: x.productoId, cantidad: ef.cantidad, costo: x.modo === 'paquete' ? ef.costo : x.costo };
+      if (x.modo === 'paquete') {
+        it.detalle = detallePaquete(x, p);
+        if (x.recordar) it.presentacion = { nombre: x.paqNombre, contenido: x.contenido };
+      }
+      return it;
+    });
+    var r;
+    try {
+      r = DB.ingresarLote(items, U.$('#ing-lote-nota').value);
+    } catch (err) { U.toast(err.message, 'error'); return; }
+    var monto = U.sum(items.map(function (it, i) { return U.mul(r[i].precioCompra, it.cantidad); }));
+    lote = [];
+    actual = null;
+    U.$('#ing-lote-nota').value = '';
+    renderLote();
+    render();
+    App.actualizarEstado();
+    U.toast('Ingreso registrado: ' + r.length + ' producto(s) por ' + U.fmt(monto) + '.');
+    U.$('#ing-scan').focus();
+  }
+
+  function vaciarLote() {
+    if (!lote.length) return;
+    if (!confirm('¿Quitar los ' + lote.length + ' producto(s) del ingreso en curso?')) return;
+    lote = [];
+    actual = null;
+    renderLote();
+    U.$('#ing-scan').focus();
+  }
+
+  /* ---------- Escaneo y búsqueda ---------- */
+  function sinAcentos(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+
+  function buscarProductos(q) {
+    var t = sinAcentos(q.trim());
+    if (!t) return [];
+    return DB.data.productos.filter(function (p) {
+      return sinAcentos(p.nombre).indexOf(t) >= 0 || (p.codigo && p.codigo.toLowerCase().indexOf(t) >= 0);
+    }).sort(function (a, b) {
+      var pa = a.codigo.toLowerCase() === t ? 0 : sinAcentos(a.nombre).indexOf(t) === 0 ? 1 : 2;
+      var pb = b.codigo.toLowerCase() === t ? 0 : sinAcentos(b.nombre).indexOf(t) === 0 ? 1 : 2;
+      return pa - pb || a.nombre.localeCompare(b.nombre, 'es');
+    }).slice(0, MAX_SUGERENCIAS);
+  }
+
+  function renderSugerencias() {
+    var ul = U.$('#ing-sugerencias');
+    var input = U.$('#ing-scan');
+    var texto = input.value;
+    var mult = Lector.multiplicador(texto);
+    var q = mult && mult.resto ? mult.resto : mult ? '' : texto;
+    sugerencias = buscarProductos(q);
+    if (marcada >= sugerencias.length) marcada = 0;
+    if (!q.trim()) {
+      ul.hidden = true;
+    } else {
+      ul.hidden = false;
+      ul.innerHTML = sugerencias.length ? sugerencias.map(function (p, i) {
+        return '<li role="option" data-id="' + e(p.id) + '" class="' + (i === marcada ? 'marcada' : '') + '"' + (i === marcada ? ' aria-selected="true"' : '') + '>' +
+          '<span class="sug-nombre">' + e(p.nombre) + '</span>' +
+          '<small class="mono">' + e(p.codigo || '') + '</small>' +
+          '<small>Stock ' + e(DB.fmtCant(p, p.stock)) + ' · costo ' + e(U.fmt(p.precioCompra)) + '</small></li>';
+      }).join('') : '<li class="sin-resultados">Sin coincidencias. Enter: crear producto con este código.</li>';
+    }
+    input.setAttribute('aria-expanded', ul.hidden ? 'false' : 'true');
+  }
+
+  function cerrarSugerencias() {
+    sugerencias = [];
+    marcada = 0;
+    U.$('#ing-sugerencias').hidden = true;
+    U.$('#ing-scan').setAttribute('aria-expanded', 'false');
+  }
+
+  /** Elige un producto de la lista (Enter o clic). */
+  function elegir(p, cantidad) {
+    U.$('#ing-scan').value = '';
+    cerrarSugerencias();
+    agregarALote(p.id, cantidad, { enfocar: true });
+  }
+
+  /** Enter en el campo "Escanee o escriba código / nombre" (escritura a mano o lector sin la opción activa). */
+  function enterBuscador() {
+    var input = U.$('#ing-scan');
+    var texto = input.value.trim();
+    if (!texto) return;
+    var cantidad = 1;
+    var mult = Lector.multiplicador(texto);
+    if (mult && mult.resto) { cantidad = mult.cantidad; texto = mult.resto.trim(); }
+    var codigo = Lector.extraerCodigo(texto);
+    var p = DB.porCodigo(codigo) || DB.porCodigo(texto);
+    if (p) { Lector.pitar(true); elegir(p, cantidad); return; }
+    if (sugerencias.length) { elegir(sugerencias[marcada] || sugerencias[0], cantidad); return; }
+    if (/^(?=\S*\d)\S{3,}$/.test(texto) || codigo !== texto) {
+      // Parece un código: se ofrece crear el producto
+      input.value = '';
+      cerrarSugerencias();
+      Lector.pitar(false);
+      noExiste(texto, cantidad);
+      return;
+    }
+    U.toast('No se encontró ningún producto para "' + texto + '".', 'error');
+    input.select();
+  }
+
+  /**
+   * Código recibido del lector (Lector) o del teléfono (Telefono) con la pantalla abierta.
+   * prefijo = lo escrito antes en el buscador ("3*" suma 3). op.remoto = teléfono; op.cantidad = cantidad fija.
+   */
+  function escaneado(texto, prefijo, op) {
+    op = op || {};
+    var mult = DB.lector().multiplicador ? Lector.multiplicador(prefijo) : null;
+    var cantidad = op.cantidad > 0 ? U.r3(op.cantidad) : mult && !mult.resto ? mult.cantidad : 1;
+    var codigo = Lector.extraerCodigo(texto);
+    var p = DB.porCodigo(codigo) || (codigo !== String(texto).trim() ? DB.porCodigo(texto) : null);
+    var input = U.$('#ing-scan');
+    if (!op.remoto || mult) input.value = '';
+    cerrarSugerencias();
+    if (!p) {
+      Lector.pitar(false);
+      noExiste(texto, cantidad);
+      return false;
+    }
+    Lector.pitar(true);
+    // Desde el teléfono no se le quita el foco a otro campo donde se esté escribiendo
+    var a = document.activeElement;
+    var enfocar = !op.remoto || !Lector.editable(a) || a === input || !!(a && a.closest && a.closest('#ing-lote'));
+    agregarALote(p.id, cantidad, { enfocar: enfocar && !U.modalAbierto() });
+    return true;
+  }
+
+  /** ¿Con un modal abierto se puede recibir un escaneo del teléfono? (el aviso "no existe" se reemplaza) */
+  function aceptaEscaneoConModal() { return !!U.$('#modal #ing-no-existe'); }
+
+  /** Código que no existe: "El código XXX no existe. ¿Crear producto?" → formulario → se agrega al ingreso. */
+  function noExiste(texto, cantidad) {
+    var datos = Lector.extraerDatos(texto);
+    U.modal({
+      titulo: 'Código no encontrado',
+      ancho: '460px',
+      html: '<p class="aviso-movil" id="ing-no-existe">El código ' + e(datos.codigo) + ' no existe. ¿Crear producto?</p>' +
+        '<p class="nota">Se abrirá el formulario de producto con el código' + (datos.nombre ? ', el nombre' : '') +
+        (datos.precioVenta ? ' y el precio' : '') + ' ya cargados. Al guardarlo se agrega a este ingreso.</p>',
+      alAbrir: function (caja) { setTimeout(function () { var b = U.$('#ing-no-existe', caja) && U.$('.modal-pie .btn.primario', caja); if (b) b.focus(); }, 40); },
+      botones: [
+        { texto: 'Cancelar' },
+        {
+          texto: 'Crear producto', clase: 'primario', accion: function () {
+            Productos.abrirFormulario(null, {
+              datos: datos,
+              alGuardar: function (p) {
+                agregarALote(p.id, cantidad);
+                U.toast('"' + p.nombre + '" agregado al ingreso.');
+                setTimeout(function () { enfocarFila(p.id); }, 60);
+              }
+            });
+            return false; // El formulario de producto reemplaza este aviso
+          }
+        }
+      ],
+      alCerrar: function () { Lector.reenfocar(true); }
+    });
+  }
+
+  function iniciarLote() {
+    var input = U.$('#ing-scan');
+    input.addEventListener('input', function () { marcada = 0; renderSugerencias(); });
+    input.addEventListener('keydown', function (ev) {
+      if (U.modalAbierto()) return;
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        enterBuscador();
+      } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+        if (!sugerencias.length) return;
+        ev.preventDefault();
+        marcada = (marcada + (ev.key === 'ArrowDown' ? 1 : -1) + sugerencias.length) % sugerencias.length;
+        renderSugerencias();
+      } else if (ev.key === 'Escape' && (input.value || !U.$('#ing-sugerencias').hidden)) {
+        ev.preventDefault();
+        input.value = '';
+        cerrarSugerencias();
+      }
+    });
+    input.addEventListener('blur', function () { setTimeout(function () { if (document.activeElement !== input) U.$('#ing-sugerencias').hidden = true; }, 150); });
+    input.addEventListener('focus', function () { if (input.value.trim()) renderSugerencias(); });
+    U.$('#ing-sugerencias').addEventListener('mousedown', function (ev) {
+      var li = ev.target.closest('li[data-id]');
+      if (!li) return;
+      ev.preventDefault(); // Sin perder el foco antes del clic
+      var p = DB.producto(li.getAttribute('data-id'));
+      var mult = Lector.multiplicador(input.value);
+      if (p) elegir(p, mult && mult.resto ? mult.cantidad : 1);
+    });
+
+    var tabla = U.$('#ing-lote');
+    var campos = { 'lote-cant': 'cantidad', 'lote-costo': 'costo', 'lote-paquetes': 'paquetes', 'lote-paq-nombre': 'paqNombre',
+      'lote-contenido': 'contenido', 'lote-precio-paq': 'precioPaq' };
+    tabla.addEventListener('input', function (ev) {
+      var tr = ev.target.closest('tr[data-id]');
+      if (!tr) return;
+      var x = filaLote(tr.getAttribute('data-id'));
+      if (!x) return;
+      Object.keys(campos).forEach(function (c) { if (ev.target.classList.contains(c)) x[campos[c]] = ev.target.value; });
+      recalcularFila(tr, x);
+    });
+    tabla.addEventListener('change', function (ev) {
+      if (!ev.target.classList.contains('lote-recordar')) return;
+      var x = filaLote(ev.target.closest('tr').getAttribute('data-id'));
+      if (x) x.recordar = ev.target.checked;
+    });
+    tabla.addEventListener('focusin', function (ev) {
+      var tr = ev.target.closest('tr[data-id]');
+      if (!tr || tr.getAttribute('data-id') === actual) return;
+      actual = tr.getAttribute('data-id');
+      U.$$('#ing-lote tr.fila-actual').forEach(function (f) { f.classList.remove('fila-actual'); });
+      tr.classList.add('fila-actual');
+    });
+    tabla.addEventListener('keydown', function (ev) {
+      // Enter en la fila confirma y vuelve al buscador para el siguiente producto
+      if (ev.key === 'Enter' && ev.target.tagName === 'INPUT') {
+        ev.preventDefault();
+        input.focus();
+      }
+    });
+    tabla.addEventListener('click', function (ev) {
+      var b = ev.target.closest('[data-acc]');
+      if (!b) return;
+      var id = b.closest('tr').getAttribute('data-id');
+      var x = filaLote(id);
+      if (!x) return;
+      if (b.getAttribute('data-acc') === 'quitar') {
+        lote.splice(lote.indexOf(x), 1);
+        if (actual === id) actual = null;
+        renderLote();
+        input.focus();
+      } else if (b.getAttribute('data-acc') === 'modo') {
+        var p = DB.producto(id);
+        if (x.modo === 'paquete') {
+          var ef = efectivo(x);
+          x.modo = 'unidad';
+          x.cantidad = U.fmtCant(ef.cantidad);
+          x.costo = ef.costo ? ef.costo.toFixed(2) : x.costo;
+        } else {
+          x.modo = 'paquete';
+          x.paquetes = '1';
+          x.paqNombre = x.paqNombre || (p.presentacion ? p.presentacion.nombre : 'Bolsa');
+          x.contenido = x.contenido || (p.presentacion ? U.fmtCant(p.presentacion.contenido) : '');
+          x.precioPaq = x.precioPaq || '';
+          x.recordar = true;
+        }
+        actual = id;
+        renderLote();
+        var f = U.$('#ing-lote tr[data-id="' + id + '"] ' + (x.modo === 'paquete' ? (x.contenido ? '.lote-precio-paq' : '.lote-contenido') : '.lote-cant'));
+        if (f) { f.focus(); f.select(); }
+      }
+    });
+    U.$('#ing-lote-registrar').addEventListener('click', registrarLote);
+    U.$('#ing-lote-vaciar').addEventListener('click', vaciarLote);
+  }
+
+  function estadoLector() {
+    var l = DB.lector();
+    U.$('#ing-lector-estado').textContent = l.activo ? '· Lector: activo' : l.telefono ? '· Puede usar el teléfono como lector (📱 en la cabecera)' : '· Sin lector: escriba el nombre o el código';
+  }
 
   function filtrados() {
     var r = U.rangoDia(U.$('#ing-desde').value, U.$('#ing-hasta').value);
@@ -31,8 +427,9 @@ var Ingresos = (function () {
     } else {
       tbody.innerHTML = lista.map(function (i) {
         return '<tr><td>' + e(U.fmtFecha(i.fecha)) + '</td>' +
-          '<td>' + e(i.nombre) + (i.codigo ? ' <small class="mono">' + e(i.codigo) + '</small>' : '') + '</td>' +
-          '<td class="num">' + e(U.fmtCant(i.cantidad)) + '</td>' +
+          '<td>' + e(i.nombre) + (i.codigo ? ' <small class="mono">' + e(i.codigo) + '</small>' : '') +
+          (i.detalle ? '<br><small class="nota">' + e(i.detalle) + '</small>' : '') + '</td>' +
+          '<td class="num">' + e(U.fmtCant(i.cantidad) + (i.unidad ? ' ' + (DB.UNIDADES[i.unidad] || '') : '')) + '</td>' +
           '<td class="num">' + e(U.fmt(i.costo)) + '</td>' +
           '<td class="num">' + e(U.fmt(i.monto)) + '</td>' +
           '<td>' + e(i.usuarioNombre || '—') + '</td>' +
@@ -69,7 +466,7 @@ var Ingresos = (function () {
       html: '<form class="form-grid" autocomplete="off">' +
         '<label class="col-2">Buscar producto <input type="search" name="filtro" placeholder="Nombre o código de barras"></label>' +
         '<label class="col-2">Producto * <select name="producto" size="6">' + prods.map(function (p) {
-          return '<option value="' + e(p.id) + '">' + e(p.nombre) + (p.codigo ? ' · ' + e(p.codigo) : '') + ' — stock ' + e(U.fmtCant(p.stock)) + '</option>';
+          return '<option value="' + e(p.id) + '">' + e(p.nombre) + (p.codigo ? ' · ' + e(p.codigo) : '') + ' — stock ' + e(DB.fmtCant(p, p.stock)) + '</option>';
         }).join('') + '</select></label>' +
         '<label>Cantidad que ingresa * <input type="text" inputmode="decimal" name="cantidad"></label>' +
         '<label>Costo unitario (precio de compra) <input type="text" inputmode="decimal" name="costo" placeholder="Sin cambio"></label>' +
@@ -99,7 +496,7 @@ var Ingresos = (function () {
             if (!f.producto.value) { U.toast('Elija un producto.', 'error'); return false; }
             try {
               var p = DB.ingresarStock(f.producto.value, f.cantidad.value, f.costo.value, f.nota.value);
-              U.toast('Stock actualizado: ' + p.nombre + ' = ' + U.fmtCant(p.stock));
+              U.toast('Stock actualizado: ' + p.nombre + ' = ' + DB.fmtCant(p, p.stock));
             } catch (err) { U.toast(err.message, 'error'); return false; }
             render();
             App.actualizarEstado();
@@ -113,9 +510,10 @@ var Ingresos = (function () {
     var lista = filtrados();
     XLSX.descargar('ingresos-mercaderia-' + (U.$('#ing-desde').value || 'inicio') + '_' + (U.$('#ing-hasta').value || 'hoy'), [{
       nombre: 'Ingresos de mercadería', moneda: [4, 5],
-      filas: [['Fecha', 'Código', 'Producto', 'Cantidad', 'Costo unitario', 'Monto', 'Usuario', 'Notas']].concat(lista.map(function (i) {
-        return [U.fmtFecha(i.fecha), i.codigo || '', i.nombre, i.cantidad, i.costo, i.monto, i.usuarioNombre || '', i.nota || ''];
-      })).concat([['', '', 'TOTAL', '', '', U.sum(lista.map(function (i) { return i.monto; })), '', '']]),
+      filas: [['Fecha', 'Código', 'Producto', 'Cantidad', 'Costo unitario', 'Monto', 'Usuario', 'Notas', 'Unidad', 'Presentación']].concat(lista.map(function (i) {
+        return [U.fmtFecha(i.fecha), i.codigo || '', i.nombre, i.cantidad, i.costo, i.monto, i.usuarioNombre || '', i.nota || '',
+          DB.UNIDADES[i.unidad] || DB.UNIDADES.unidad, i.detalle || ''];
+      })).concat([['', '', 'TOTAL', '', '', U.sum(lista.map(function (i) { return i.monto; })), '', '', '', '']]),
       negritas: [lista.length + 1]
     }]);
   }
@@ -126,6 +524,9 @@ var Ingresos = (function () {
   function mostrar() {
     if (!rangoTocado) mesActual('#ing-desde', '#ing-hasta');
     render();
+    renderLote();
+    estadoLector();
+    setTimeout(function () { if (!U.modalAbierto() && !Lector.editable(document.activeElement)) U.$('#ing-scan').focus(); }, 0);
   }
 
   function actualizar() {
@@ -142,9 +543,13 @@ var Ingresos = (function () {
     U.$('#ing-nuevo').addEventListener('click', nuevo);
     U.$('#ing-excel').addEventListener('click', exportar);
     U.$('#ing-actualizar').addEventListener('click', actualizar);
+    iniciarLote();
   }
 
-  return { iniciar: iniciar, mostrar: mostrar, periodo: periodo };
+  return {
+    iniciar: iniciar, mostrar: mostrar, periodo: periodo, escaneado: escaneado, agregarALote: agregarALote,
+    aceptaEscaneoConModal: aceptaEscaneoConModal, lote: function () { return lote.map(function (x) { return Object.assign({}, x, efectivo(x)); }); }
+  };
 })();
 
 /* ---------- Conteo físico / auditoría de inventario ---------- */

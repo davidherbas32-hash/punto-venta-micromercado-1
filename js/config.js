@@ -14,6 +14,7 @@ var Config = (function () {
       d.clientes.length + ' clientes, ' + d.empleados.length + ' empleados, ' + d.usuarios.length + ' usuarios.' +
       (Persistencia.activo() ? ' Copia automática en archivo: activa (base de datos SQLite del programa).' : '');
     renderLector();
+    U.$('#config-manual').checked = DB.permiteManual();
   }
 
   /* ---------- Lector de códigos (QR / barras) ---------- */
@@ -31,7 +32,8 @@ var Config = (function () {
     U.$('#lector-opciones').classList.toggle('apagado', !l.activo && !l.telefono);
     U.$('#lector-telefono-nota').textContent = !Telefono.disponible()
       ? 'El teléfono como lector está disponible solo en el programa de escritorio (PuntoVenta.exe).'
-      : l.telefono ? 'En la caja aparece el botón “📱 Conectar teléfono” con el código QR para el celular.' : '';
+      : l.telefono ? 'En la caja (y aquí, en la cabecera) aparece el botón “📱 Conectar teléfono” con el código QR para el celular. ' +
+        'En esta ventana los códigos van a Ingreso de mercadería o a Productos.' : '';
   }
 
   function guardarLector() {
@@ -88,6 +90,13 @@ var Config = (function () {
 
   function iniciar() {
     iniciarLector();
+    U.$('#config-manual').addEventListener('change', function () {
+      var si = U.$('#config-manual').checked;
+      try {
+        DB.guardarConfig({ permitirManual: si });
+      } catch (err) { U.toast(err.message, 'error'); render(); return; }
+      U.toast(si ? 'Artículos manuales permitidos en caja.' : 'Artículos manuales desactivados en caja.');
+    });
     var f = U.$('#config-form');
     f.addEventListener('submit', function (ev) {
       ev.preventDefault();
@@ -133,26 +142,29 @@ var Config = (function () {
 
     U.$('#config-reiniciar').addEventListener('click', function () {
       U.modal({
-        titulo: 'Reiniciar datos',
-        html: '<form autocomplete="off"><p>Se eliminarán <strong>todos</strong> los productos, categorías, ventas, cajas, clientes, ' +
-          'empleados, movimientos, conteos y la configuración ' +
-          'guardados en este navegador. Las cuentas de usuario se conservan. Se recomienda exportar un respaldo antes.</p>' +
-          '<label class="check"><input type="checkbox" name="ejemplos" checked> Cargar productos de ejemplo</label>' +
+        titulo: 'Empezar de cero',
+        html: '<form autocomplete="off"><p>Se eliminarán <strong>todos</strong> los productos, categorías, ventas, cajas (turnos), ' +
+          'ingresos de mercadería, ingresos y egresos de caja, clientes y deudas, empleados y asistencia, y conteos físicos.</p>' +
+          '<p>Se conservan las <strong>cuentas de usuario</strong> y la <strong>configuración</strong> (datos del negocio, lector, etc.). ' +
+          'No se cargan productos de ejemplo. Esta acción no se puede deshacer: exporte un respaldo antes.</p>' +
           '<label>Escriba <strong>BORRAR</strong> para confirmar <input type="text" name="confirmacion" autocomplete="off"></label>' +
+          '<label>Su contraseña de administrador <input type="password" name="clave" autocomplete="current-password"></label>' +
           '<button type="submit" hidden></button></form>',
         botones: [
           { texto: 'Cancelar' },
           {
-            texto: 'Reiniciar todo', clase: 'peligro primario', accion: function (caja) {
+            texto: 'Borrar todo y empezar de cero', clase: 'peligro primario', accion: function (caja) {
               var form = U.$('form', caja);
               if (form.confirmacion.value.trim().toUpperCase() !== 'BORRAR') {
                 U.toast('Escriba BORRAR para confirmar.', 'error');
                 return false;
               }
+              if (!form.clave.value) { U.toast('Escriba su contraseña.', 'error'); form.clave.focus(); return false; }
+              if (!confirm('¿Seguro? Se borrarán todos los datos del negocio (se conservan usuarios y configuración).')) return false;
               try {
-                DB.reiniciar(form.ejemplos.checked);
+                DB.reiniciar(form.clave.value);
               } catch (err) { U.toast(err.message, 'error'); return false; }
-              U.toast('Datos reiniciados.');
+              U.toast('Datos borrados. El sistema empieza de cero.');
               App.recargarTodo();
             }
           }

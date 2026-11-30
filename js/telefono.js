@@ -1,5 +1,9 @@
-/* Teléfono como lector de códigos (lado de la computadora, ventana de la caja).
-   Solo con el lanzador de escritorio (PuntoVenta.exe), cuando "Usar teléfono como lector" está activo:
+/* Teléfono como lector de códigos (lado de la computadora: ventana de la caja o de administración).
+   Solo con el lanzador de escritorio (PuntoVenta.exe), cuando "Usar teléfono como lector" está activo.
+   La caja se conecta sola al iniciar sesión; el administrador, al pulsar "📱 Conectar teléfono" (los
+   códigos van a Ingreso de mercadería o a Productos). Solo una ventana recibe los escaneos: la última
+   que activó. Al activar, avisa a las demás ventanas por localStorage ('pos_movil_dueno', evento
+   'storage') y estas dejan de escuchar y muestran "Teléfono conectado a otra ventana".
    - POST /__movil/activar   → { urls: ["https://IP:8766/movil.html?k=TOKEN", …], token }
      Abre el acceso por la red local y reinicia la cola de escaneos (el token anterior deja de valer).
    - GET  /__movil/escaneos?desde=N → espera hasta 25 s → { ultimo, escaneos: [{ n, codigo, cantidad }] }
@@ -22,25 +26,54 @@ var Telefono = (function () {
   var espera = null;
   var fallos = 0;
   var sesionPendiente = null; // Activación automática en curso
+  var otraVentana = false;    // Otra ventana activó el teléfono después: esta dejó de escuchar
+  var CLAVE_DUENO = 'pos_movil_dueno';
+  var ID_VENTANA = U.uid();
 
   function e(s) { return U.esc(s); }
 
-  /** ¿Corresponde usar el teléfono? (cajera con sesión, opción activa y programa de escritorio) */
-  function corresponde() {
+  /** ¿Se puede usar el teléfono? (sesión iniciada, opción activa y programa de escritorio) */
+  function puedeUsar() {
     var u = Auth.usuario();
-    return disponible && !!u && u.rol === 'cajero' && !u.debeCambiarClave && !!DB.lector().telefono && !U.$('#app').hidden;
+    return disponible && !!u && !u.debeCambiarClave && !!DB.lector().telefono && !U.$('#app').hidden;
+  }
+
+  /** ¿Se conecta solo? Solo la caja (el administrador lo activa con el botón). */
+  function automatico() {
+    var u = Auth.usuario();
+    return puedeUsar() && u.rol === 'cajero' && !otraVentana;
+  }
+
+  /* ---------- Una sola ventana recibe los escaneos ---------- */
+  function anunciar() {
+    try { localStorage.setItem(CLAVE_DUENO, JSON.stringify({ id: ID_VENTANA, t: Date.now() })); } catch (err) { /* sin localStorage */ }
+  }
+
+  /** Otra ventana activó el teléfono: el servidor cambió el enlace, así que esta deja de escuchar. */
+  function alCambiarDueno(ev) {
+    if (ev.key !== CLAVE_DUENO || !ev.newValue) return;
+    var d;
+    try { d = JSON.parse(ev.newValue); } catch (err) { return; }
+    if (!d || d.id === ID_VENTANA || (!activo && sesionPendiente === null)) return;
+    detener();
+    error = '';
+    otraVentana = true;
+    pintar();
+    refrescarDialogo();
   }
 
   /* ---------- Indicador y diálogo ---------- */
   function pintar() {
     var b = U.$('#cab-movil');
     var u = Auth.usuario();
-    var ver = !!u && u.rol === 'cajero' && !!DB.lector().telefono;
+    var ver = !!u && !!DB.lector().telefono;
     b.hidden = !ver;
     if (!ver) return;
-    b.className = 'cab-movil' + (conectado ? ' conectado' : '') + (error ? ' error' : '');
-    b.textContent = !disponible ? '📱 Teléfono' : conectado ? '📱 Teléfono conectado' : '📱 Conectar teléfono';
-    b.title = conectado ? 'Último código recibido: ' + ultimoCodigo : 'Usar el teléfono como lector de códigos';
+    b.className = 'cab-movil' + (conectado ? ' conectado' : '') + (error ? ' error' : '') + (otraVentana ? ' otra' : '');
+    b.textContent = !disponible ? '📱 Teléfono' : otraVentana ? '📱 Teléfono conectado a otra ventana'
+      : conectado ? '📱 Teléfono conectado' : '📱 Conectar teléfono';
+    b.title = otraVentana ? 'Otra ventana usa el teléfono. Pulse para conectarlo a esta ventana.'
+      : conectado ? 'Último código recibido: ' + ultimoCodigo : 'Usar el teléfono como lector de códigos';
     var ult = U.$('#movil-ultimo');
     if (ult) {
       ult.className = 'movil-ultimo' + (conectado ? ' ok' : '');
@@ -81,6 +114,8 @@ var Telefono = (function () {
         'Es normal: el certificado es de esta computadora.</li>' +
         '<li><strong>Permita el uso de la cámara</strong> y apunte a los códigos de barras.</li></ol>' +
         '</div>' +
+        (Auth.esAdmin() ? '<p class="nota">Los códigos leídos van a la pantalla abierta: <strong>Ingreso de mercadería</strong> ' +
+          '(se suman al ingreso) o <strong>Productos</strong> (abre el producto o crea uno nuevo con ese código).</p>' : '') +
         '<p class="nota">Dirección: <code id="movil-url">' + e(urls[0]) + '</code></p>' +
         (urls.length > 1 ? '<p class="nota">Otras direcciones de esta computadora (si la primera no abre):<br>' +
           urls.slice(1).map(function (x) { return '<code>' + e(x) + '</code>'; }).join('<br>') + '</p>' : '') +
@@ -107,6 +142,7 @@ var Telefono = (function () {
     var mia = ++sesion;
     activo = false;
     error = '';
+    otraVentana = false;
     return fetch('/__movil/activar', { method: 'POST', headers: CABECERAS, body: '{}', cache: 'no-store' }).then(function (r) {
       if (!r.ok) return r.text().then(function (t) { throw new Error(t.trim() || ('respuesta ' + r.status)); });
       return r.json();
@@ -114,6 +150,7 @@ var Telefono = (function () {
       if (mia !== sesion) return;
       urls = Array.isArray(d.urls) ? d.urls : [];
       activo = true;
+      anunciar(); // Las demás ventanas dejan de escuchar (el enlace anterior ya no vale)
       desde = 0; // El servidor vació la cola al activar: todo lo que llegue es nuevo
       conectado = false;
       fallos = 0;
@@ -162,6 +199,7 @@ var Telefono = (function () {
     conectado = true;
     ultimoCodigo = codigo + (cantidad !== 1 ? ' x' + U.fmtCant(cantidad) : '');
     pintar();
+    if (Auth.esAdmin()) { recibirAdmin(codigo, cantidad); return; }
     if (App.vistaActual() !== 'venta') {
       U.toast('Código del teléfono (' + codigo + ') no agregado: vaya a la pantalla Venta.', 'error');
       Lector.pitar(false);
@@ -176,6 +214,23 @@ var Telefono = (function () {
       U.cerrarModal(); // El ticket de la venta anterior se cierra y sigue la siguiente venta
     }
     POS.escaneado(codigo, '', { remoto: true, cantidad: cantidad });
+  }
+
+  /** Administrador: el código va a Ingreso de mercadería (lote) o a Productos, según la pantalla abierta. */
+  function recibirAdmin(codigo, cantidad) {
+    var vista = App.vistaActual();
+    if (vista !== 'ingresos' && vista !== 'productos') {
+      U.toast('Abra Ingreso de mercadería o Productos para usar el lector', 'error');
+      Lector.pitar(false);
+      return;
+    }
+    if (U.modalAbierto() && !dialogoAbierto() && !(vista === 'ingresos' && Ingresos.aceptaEscaneoConModal())) {
+      U.toast('Código del teléfono (' + codigo + ') no usado: cierre la ventana abierta.', 'error');
+      Lector.pitar(false);
+      return;
+    }
+    if (vista === 'ingresos') Ingresos.escaneado(codigo, '', { remoto: true, cantidad: cantidad });
+    else Productos.escaneado(codigo, { remoto: true });
   }
 
   function detener() {
@@ -197,13 +252,13 @@ var Telefono = (function () {
 
   /** Arranca o detiene según la configuración y la sesión (se llama desde App.actualizarEstado). */
   function actualizar() {
-    var debe = corresponde();
-    if (debe && !activo && !error && sesionPendiente === null) {
+    if (automatico() && !activo && !error && sesionPendiente === null) {
       sesionPendiente = activar().then(function () { sesionPendiente = null; });
-    } else if (!debe && (activo || error)) {
+    } else if (!puedeUsar() && (activo || error || otraVentana)) {
       var habia = activo;
       detener();
       error = '';
+      otraVentana = false;
       if (habia) apagarServidor();
     }
     pintar();
@@ -215,10 +270,12 @@ var Telefono = (function () {
     detener();
     error = '';
     urls = [];
+    otraVentana = false;
     if (habia) apagarServidor();
   }
 
   function iniciar() {
+    window.addEventListener('storage', alCambiarDueno);
     U.$('#cab-movil').addEventListener('click', function () {
       if (disponible && !activo && !sesionPendiente) activar();
       dialogo();
@@ -228,6 +285,8 @@ var Telefono = (function () {
   return {
     iniciar: iniciar, actualizar: actualizar, salir: salir, apagarServidor: apagarServidor,
     disponible: function () { return disponible; },
-    estado: function () { return { activo: activo, conectado: conectado, urls: urls.slice(), desde: desde, error: error }; }
+    estado: function () {
+      return { activo: activo, conectado: conectado, urls: urls.slice(), desde: desde, error: error, otraVentana: otraVentana };
+    }
   };
 })();

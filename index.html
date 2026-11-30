@@ -91,7 +91,7 @@
         <div class="atajos" id="atajos">
           <span><kbd>F1</kbd> Cobrar</span> <span><kbd>F2</kbd> Buscar</span>
           <span><kbd>Supr</kbd> Quitar ítem</span> <span><kbd>Esc</kbd> Limpiar todo</span>
-          <span><kbd>↑</kbd><kbd>↓</kbd> Elegir ítem</span>
+          <span><kbd>↑</kbd><kbd>↓</kbd> Elegir ítem</span> <span><kbd>F4</kbd> Artículo manual</span>
         </div>
       </div>
     </aside>
@@ -105,8 +105,12 @@
               <input type="text" id="pos-buscar" class="input-grande" autocomplete="off"
                      placeholder="Escanee el código de barras o escriba el nombre (F2)"
                      aria-label="Buscar producto">
+              <button type="button" class="btn btn-manual" id="pos-manual" title="Vender un artículo que no está en el catálogo">ARTÍCULO MANUAL (F4)</button>
             </div>
-            <div class="aviso-lector" id="pos-aviso-lector" role="alert" hidden></div>
+            <div class="aviso-fila">
+              <div class="aviso-lector" id="pos-aviso-lector" role="alert" hidden></div>
+              <button type="button" class="btn btn-chico" id="pos-aviso-manual" hidden>Agregar como artículo manual</button>
+            </div>
             <div class="filtros-cat" id="pos-categorias"></div>
             <div class="grilla-productos" id="pos-productos"></div>
           </div>
@@ -292,7 +296,37 @@
             <button type="button" class="btn primario" id="ing-nuevo">+ Registrar ingreso</button>
           </div>
         </div>
+        <div class="panel panel-lote" id="ing-lote-panel">
+          <h2>Nuevo ingreso <small class="nota" id="ing-lector-estado"></small></h2>
+          <div class="ing-buscador">
+            <input type="text" id="ing-scan" class="input-grande" autocomplete="off" spellcheck="false"
+                   placeholder="Escanee o escriba código / nombre" aria-label="Escanee o escriba código o nombre del producto"
+                   role="combobox" aria-autocomplete="list" aria-controls="ing-sugerencias" aria-expanded="false">
+            <ul class="sugerencias" id="ing-sugerencias" role="listbox" hidden></ul>
+          </div>
+          <p class="nota">Escanee (lector o teléfono) o escriba parte del nombre y elija con <kbd>↑</kbd> <kbd>↓</kbd> y <kbd>Enter</kbd>.
+            Escanear otra vez el mismo producto suma 1 (o la cantidad con <kbd>3*</kbd>). <kbd>Enter</kbd> en la cantidad vuelve al buscador.</p>
+          <div class="tabla-scroll">
+            <table class="tabla" id="ing-lote">
+              <thead>
+                <tr><th>Código</th><th>Producto</th><th class="num">Stock actual</th><th class="num">Cantidad</th>
+                  <th class="num">Costo unit.</th><th class="num">Subtotal</th><th></th></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="lote-pie">
+            <label class="lote-nota">Nota / proveedor (para todo el ingreso)
+              <input type="text" id="ing-lote-nota" maxlength="120" placeholder="Ej.: Distribuidora Andina, factura 1234"></label>
+            <div class="lote-total" id="ing-lote-total"></div>
+            <div class="acciones">
+              <button type="button" class="btn peligro" id="ing-lote-vaciar">Vaciar</button>
+              <button type="button" class="btn primario" id="ing-lote-registrar">REGISTRAR INGRESO</button>
+            </div>
+          </div>
+        </div>
         <div class="panel">
+          <h2>Historial de ingresos</h2>
           <div class="barra-filtros">
             <label>Desde <input type="date" id="ing-desde"></label>
             <label>Hasta <input type="date" id="ing-hasta"></label>
@@ -458,18 +492,28 @@
               <input type="file" id="config-importar" accept="application/json,.json" hidden>
             </div>
             <h2 class="separado">Zona de peligro</h2>
-            <p>Borra productos, categorías, ventas, cajas, clientes, empleados, movimientos y configuración. Las cuentas
-               de usuario se conservan. Esta acción no se puede deshacer.</p>
+            <p><strong>Empezar de cero:</strong> borra productos, categorías, ventas, cajas, ingresos de mercadería, ingresos y
+               egresos, clientes, empleados y conteos. Se conservan las cuentas de usuario y la configuración. Pide escribir
+               BORRAR y su contraseña. Esta acción no se puede deshacer.</p>
             <div class="acciones-col">
-              <button type="button" class="btn peligro" id="config-reiniciar">Reiniciar datos</button>
+              <button type="button" class="btn peligro" id="config-reiniciar">Empezar de cero (borrar datos)</button>
             </div>
             <p class="nota" id="config-info"></p>
+          </div>
+
+          <div class="panel" id="config-caja">
+            <h2>Caja</h2>
+            <label class="check interruptor"><input type="checkbox" id="config-manual"> <strong>Permitir artículos manuales en caja</strong></label>
+            <p class="nota">Con esta opción la cajera puede vender un artículo que no está en el catálogo con el botón
+              “ARTÍCULO MANUAL (F4)”, escribiendo descripción, precio y cantidad (por ejemplo, si un producto no tiene código o
+              todavía no fue cargado). No descuenta stock; en el ticket y en los reportes aparece como “manual” y su ganancia cuenta como 0.</p>
           </div>
 
           <div class="panel" id="config-lector">
             <h2>Lector de códigos (QR / barras)</h2>
             <p class="nota">Para lectores USB o Bluetooth configurados en modo teclado (HID). Las opciones se aplican
-              en la pantalla de venta de las cajeras y se guardan al cambiarlas.</p>
+              en la pantalla de venta de las cajeras y, para el administrador, en Ingreso de mercadería y Productos.
+              Se guardan al cambiarlas.</p>
             <label class="check interruptor"><input type="checkbox" name="activo"> <strong>Trabajar con lector QR / código de barras</strong></label>
             <div class="lector-opciones" id="lector-opciones">
               <label class="check"><input type="checkbox" name="autoAgregar"> <span>Agregar automáticamente al escanear</span></label>

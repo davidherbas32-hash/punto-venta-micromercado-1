@@ -481,3 +481,55 @@ label.interruptor { font-size: 1.02rem; }
 @media (max-height: 720px) {
   .pos-der .billetes { display: none; }
 }
+
+/* ---------- Artículo manual y venta a granel (caja) ---------- */
+.buscador { display: flex; gap: .5rem; align-items: stretch; }
+.buscador .input-grande { flex: 1; }
+.btn-manual { font-weight: 700; border-color: var(--aviso); color: #92400e; background: var(--aviso-claro); }
+.btn-manual:hover { background: #fde68a; border-color: var(--aviso); }
+.aviso-fila { display: flex; gap: .5rem; align-items: flex-start; flex-wrap: wrap; }
+.aviso-fila .aviso-lector { flex: 1; }
+.aviso-fila .btn { margin: -.2rem 0 .6rem; }
+.chip-sin-codigo { border-style: dashed; }
+.item-manual .item-nombre { font-style: italic; }
+.item-precio .badge { font-size: .7rem; padding: 0 .35rem; }
+.input-cant.cant-granel { width: 64px; }
+.prod-precio small, td.num small { color: var(--suave); font-weight: 400; }
+.granel-modos { margin: .4rem 0 .7rem; display: flex; gap: .4rem; }
+.granel-rapidos { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
+.granel-rapidos .chip { font-size: 1rem; padding: .45rem .9rem; font-weight: 600; }
+.granel-calculo { font-weight: 700; font-size: 1.05rem; min-height: 1.4em; margin: .6rem 0 0; color: var(--primario-osc); }
+
+/* ---------- Producto: unidad, granel y presentación ---------- */
+label.check-granel { align-self: end; padding-bottom: .3rem; }
+fieldset.presentacion { border: 1px dashed var(--borde); border-radius: 8px; padding: .5rem .7rem; display: grid;
+  grid-template-columns: 1fr 1fr; gap: .5rem; margin: 0; }
+fieldset.presentacion legend { font-size: .85rem; color: var(--suave); padding: 0 .3rem; }
+fieldset.presentacion .nota { grid-column: 1 / -1; margin: 0; }
+.nota-codigo { margin: -.3rem 0 0; }
+
+/* ---------- Ingreso de mercadería (lote) ---------- */
+.panel-lote h2 small { font-weight: 400; }
+.ing-buscador { position: relative; }
+.sugerencias {
+  position: absolute; left: 0; right: 0; top: 100%; z-index: 30; list-style: none; margin: 2px 0 0; padding: .25rem;
+  background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; box-shadow: 0 8px 24px rgba(15, 23, 42, .15);
+  max-height: 320px; overflow-y: auto;
+}
+.sugerencias li { display: flex; gap: .7rem; align-items: baseline; padding: .45rem .6rem; border-radius: 6px; cursor: pointer; }
+.sugerencias li small { color: var(--suave); }
+.sugerencias li .sug-nombre { flex: 1; font-weight: 600; }
+.sugerencias li.marcada, .sugerencias li[data-id]:hover { background: #e0e7ff; }
+.sugerencias li.sin-resultados { color: var(--suave); cursor: default; }
+#ing-lote tr.fila-actual td { background: #eef2ff; }
+#ing-lote .input-costo { width: 84px; text-align: right; padding: .3rem .4rem !important; }
+#ing-lote .input-cant { width: 64px; }
+.enlace { border: none; background: none; padding: 0; color: #4f46e5; cursor: pointer; font-size: .8rem; text-decoration: underline; }
+.paq-campos { display: flex; flex-wrap: wrap; gap: .4rem .6rem; margin-top: .35rem; align-items: center; }
+.paq-campos label { flex-direction: row; align-items: center; gap: .3rem; font-size: .82rem; }
+.paq-campos .lote-paq-nombre { width: 90px; padding: .3rem .4rem; }
+.lote-pie { display: flex; flex-wrap: wrap; gap: .8rem; align-items: flex-end; justify-content: space-between; margin-top: .7rem; }
+.lote-nota { flex: 1; min-width: 260px; }
+.lote-total { font-size: 1.05rem; }
+.cab-movil.otra { background: var(--aviso-claro); color: #92400e; border-color: #fcd34d; }
+.nota.aviso { padding: .4rem .6rem; }

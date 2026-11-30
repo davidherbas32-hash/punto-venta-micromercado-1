@@ -27,6 +27,10 @@ var U = (function () {
     return Math.round(n * 1000) / 1000;
   }
 
+  /** Suma y resta de cantidades (stock) en milésimas enteras: 37.5 kg − 0.625 kg sin errores de coma flotante. */
+  function sumaCant(a, b) { return (Math.round(Number(a || 0) * 1000) + Math.round(Number(b || 0) * 1000)) / 1000; }
+  function restaCant(a, b) { return (Math.round(Number(a || 0) * 1000) - Math.round(Number(b || 0) * 1000)) / 1000; }
+
   /** Multiplica precio x cantidad trabajando en centavos. */
   function mul(precio, cantidad) {
     return r2(Math.round(Number(precio) * 100) * Number(cantidad) / 100);
@@ -193,7 +197,7 @@ var U = (function () {
   }
 
   return {
-    esc: esc, r2: r2, r3: r3, mul: mul, sum: sum, sub: sub, num: num, fmt: fmt, fmtCant: fmtCant,
+    esc: esc, r2: r2, r3: r3, mul: mul, sumaCant: sumaCant, restaCant: restaCant, sum: sum, sub: sub, num: num, fmt: fmt, fmtCant: fmtCant,
     fmtFecha: fmtFecha, fechaInput: fechaInput, rangoDia: rangoDia, uid: uid,
     $: $, $$: $$, toast: toast, modal: modal, cerrarModal: cerrarModal,
     modalAbierto: modalAbierto, descargar: descargar, moneda: moneda

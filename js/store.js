@@ -23,6 +23,7 @@ var DB = (function () {
       telefono: '',
       moneda: 'Bs.',
       mensajeTicket: '¡Gracias por su compra!',
+      permitirManual: true,   // Permitir artículos manuales (fuera del catálogo) en la caja
       lector: lectorInicial()
     };
   }
@@ -77,29 +78,13 @@ var DB = (function () {
       asistencias: [],  // [{empleadoId, fecha: 'AAAA-MM-DD', estado}] única por empleado y día
       auditorias: [],   // Conteos físicos de inventario
       usuarios: [],
-      secuencia: { venta: 0 },
+      secuencia: { venta: 0, interno: 0 }, // interno: códigos internos (G0001…) de productos sin código de barras
       sembrado: false
     };
   }
 
-  var PRODUCTOS_EJEMPLO = [
-    ['7771234000011', 'Arroz grano de oro 1 kg', 'Abarrotes', 7.5, 9.5, 40, 10],
-    ['7771234000028', 'Azúcar blanca 1 kg', 'Abarrotes', 6.2, 7.5, 35, 10],
-    ['7771234000035', 'Aceite vegetal 900 ml', 'Abarrotes', 11.8, 14, 24, 6],
-    ['7771234000042', 'Fideo tallarín 400 g', 'Abarrotes', 4.1, 5.5, 30, 8],
-    ['7771234000059', 'Harina de trigo 1 kg', 'Abarrotes', 5.6, 7, 20, 5],
-    ['7771234000066', 'Sal yodada 1 kg', 'Abarrotes', 1.8, 2.5, 25, 5],
-    ['7771234000073', 'Leche entera 1 L', 'Lácteos', 5.4, 6.5, 30, 10],
-    ['7771234000080', 'Yogurt bebible 1 L', 'Lácteos', 9.2, 12, 12, 4],
-    ['7771234000097', 'Queso fresco 500 g', 'Lácteos', 18, 23, 8, 3],
-    ['7771234000103', 'Huevo (unidad)', 'Frescos', 0.75, 1, 120, 30],
-    ['7771234000110', 'Pan marraqueta (unidad)', 'Panadería', 0.4, 0.5, 100, 20],
-    ['7771234000127', 'Gaseosa cola 2 L', 'Bebidas', 9.5, 12, 24, 6],
-    ['7771234000134', 'Agua mineral 2 L', 'Bebidas', 4.5, 6, 3, 6],
-    ['7771234000141', 'Café instantáneo 50 g', 'Abarrotes', 12.5, 16, 10, 3],
-    ['7771234000158', 'Papel higiénico x4', 'Limpieza', 8.5, 11, 15, 5],
-    ['7771234000165', 'Detergente en polvo 1 kg', 'Limpieza', 13, 16.5, 2, 4]
-  ];
+  /** Unidades de venta: unidad (por defecto), kilogramo, litro y metro. */
+  var UNIDADES = { unidad: 'u.', kg: 'kg', litro: 'L', metro: 'm' };
 
   function ahora() { return new Date().toISOString(); }
   function txt(v) { return String(v === null || v === undefined ? '' : v).trim(); }
@@ -113,6 +98,7 @@ var DB = (function () {
     METODOS: METODOS,
     ESTADOS_ASISTENCIA: ESTADOS_ASISTENCIA,
     CATEGORIAS_CLIENTE: CATEGORIAS_CLIENTE,
+    UNIDADES: UNIDADES,
     MAX_INTENTOS: MAX_INTENTOS,
 
     cargar: function () {
@@ -172,22 +158,45 @@ var DB = (function () {
     /* ---------- Productos ---------- */
     producto: function (id) { return buscar(api.data.productos, id); },
 
+    /** Símbolo de la unidad de venta de un producto ("kg", "L", "m" o "u."). */
+    unidad: function (p) { return UNIDADES[p && p.unidad] || UNIDADES.unidad; },
+
+    /** Cantidad con su unidad: a granel con 3 decimales ("37.500 kg"); por unidad, como siempre ("12"). */
+    fmtCant: function (p, n) {
+      if (p && p.granel) return U.r3(n).toFixed(3) + ' ' + api.unidad(p);
+      if (p && p.unidad && p.unidad !== 'unidad') return U.fmtCant(n) + ' ' + api.unidad(p);
+      return U.fmtCant(n);
+    },
+
     porCodigo: function (codigo) {
       codigo = String(codigo || '').trim();
       if (!codigo) return null;
       return api.data.productos.find(function (p) { return p.codigo && p.codigo === codigo; }) || null;
     },
 
+    /**
+     * Guarda un producto. Sin código de barras se le asigna un código interno correlativo (G0001…) para
+     * poder buscarlo; esos productos salen en el botón rápido "Sin código / a granel" de la caja.
+     * unidad: 'unidad' | 'kg' | 'litro' | 'metro'; granel = se vende fraccionado (con decimales, por peso o medida);
+     * presentacion = presentación de compra por defecto {nombre, contenido} (p. ej. Bolsa de 50 kg).
+     */
     guardarProducto: function (p) {
       Auth.exigirAdmin();
       var codigo = txt(p.codigo);
+      var anterior = p.id ? api.producto(p.id) : null;
       if (codigo) {
         var dup = api.data.productos.find(function (x) { return x.codigo === codigo && x.id !== p.id; });
         if (dup) throw new Error('El código de barras ya está asignado a "' + dup.nombre + '".');
       }
+      var interno = !codigo || !!(anterior && anterior.codigoInterno && anterior.codigo === codigo);
+      var unidad = UNIDADES[p.unidad] ? p.unidad : 'unidad';
       var limpio = {
         id: p.id || U.uid(),
         codigo: codigo,
+        codigoInterno: interno,
+        unidad: unidad,
+        granel: !!p.granel,
+        presentacion: normalizarPresentacion(p.presentacion === undefined && anterior ? anterior.presentacion : p.presentacion),
         nombre: txt(p.nombre),
         categoria: txt(p.categoria) || 'General',
         ubicacion: txt(p.ubicacion),
@@ -199,6 +208,8 @@ var DB = (function () {
       if (!limpio.nombre) throw new Error('El nombre es obligatorio.');
       if (limpio.precioVenta <= 0) throw new Error('El precio de venta debe ser mayor a 0.');
       if (limpio.precioCompra < 0 || limpio.stockMinimo < 0) throw new Error('Los valores no pueden ser negativos.');
+      if (limpio.granel && unidad === 'unidad') throw new Error('Un producto a granel necesita una unidad de medida (kg, litro o metro).');
+      if (!limpio.codigo) limpio.codigo = codigoInterno(); // Recién con los datos válidos (no se gastan números)
       // La categoría se elige de la lista; si no existe (p. ej. datos antiguos) se crea.
       limpio.categoria = asegurarCategoria(api.data, limpio.categoria).nombre;
       var i = api.data.productos.findIndex(function (x) { return x.id === limpio.id; });
@@ -222,21 +233,30 @@ var DB = (function () {
     /** Ingreso de mercadería: suma stock y deja registro (fecha, cantidad, costo, monto, usuario, notas). */
     ingresarStock: function (id, cantidad, costo, nota) {
       var u = Auth.exigirAdmin();
-      var p = api.producto(id);
-      if (!p) throw new Error('Producto no encontrado.');
-      cantidad = U.r3(U.num(cantidad));
-      if (cantidad <= 0) throw new Error('La cantidad debe ser mayor a 0.');
-      p.stock = U.r3(p.stock + cantidad);
-      if (costo !== null && costo !== undefined && costo !== '' && U.num(costo) > 0) {
-        p.precioCompra = U.r2(U.num(costo));
-      }
-      api.data.ingresos.push({
-        id: U.uid(), productoId: id, codigo: p.codigo, nombre: p.nombre, cantidad: cantidad,
-        costo: p.precioCompra, monto: U.mul(p.precioCompra, cantidad), nota: txt(nota),
-        fecha: ahora(), usuarioId: u.id, usuarioNombre: u.nombre
-      });
+      var p = validarIngreso(id, cantidad, costo);
+      aplicarIngreso(u, p, cantidad, costo, nota, ahora());
       api.guardar(true);
       return p;
+    },
+
+    /**
+     * Ingreso de un lote de mercadería (varios productos a la vez, p. ej. escaneados uno tras otro).
+     * items: [{productoId, cantidad, costo, detalle, presentacion}] (detalle: texto de la presentación de compra,
+     * p. ej. "1 Bolsa de 50 kg a Bs. 400.00"; presentacion: {nombre, contenido} para recordarla). Se valida todo antes de aplicar nada; cada producto queda
+     * como un ingreso propio en el historial (misma fecha y nota) y se guarda una sola vez, de inmediato.
+     */
+    ingresarLote: function (items, nota) {
+      var u = Auth.exigirAdmin();
+      if (!items || !items.length) throw new Error('No hay productos en el ingreso.');
+      var productos = items.map(function (it) { return validarIngreso(it.productoId, it.cantidad, it.costo); });
+      var fecha = ahora();
+      items.forEach(function (it, i) {
+        var p = productos[i];
+        aplicarIngreso(u, p, it.cantidad, it.costo, nota, fecha, it.detalle);
+        if (it.presentacion) p.presentacion = normalizarPresentacion(it.presentacion); // Se recuerda para el próximo ingreso
+      });
+      api.guardar(true);
+      return productos;
     },
 
     /** Nombres de categoría usados por productos (para filtros). */
@@ -379,7 +399,8 @@ var DB = (function () {
     proximoNumero: function () { return (api.data.secuencia.venta || 0) + 1; },
 
     /**
-     * Registra una venta. items: [{productoId, cantidad}]
+     * Registra una venta. items: [{productoId, cantidad}] o artículos manuales
+     * [{manual: true, nombre, precio, cantidad}] (fuera del catálogo: no mueven stock, sin costo).
      * pago: {metodo, recibido, descuento, clienteId}
      * Crédito: solo a un cliente registrado y activo, sin superar su límite (aumenta su crédito usado).
      */
@@ -389,15 +410,36 @@ var DB = (function () {
       if (!caja) throw new Error('Debe abrir su caja antes de vender.');
       if (!items.length) throw new Error('El carrito está vacío.');
       var lineas = items.map(function (it) {
+        if (it.manual) {
+          if (!api.permiteManual()) throw new Error('Los artículos manuales están desactivados por el administrador.');
+          var nom = txt(it.nombre).slice(0, 80);
+          var precio = U.r2(U.num(it.precio));
+          var cm = U.r3(U.num(it.cantidad));
+          if (!nom) throw new Error('Escriba la descripción del artículo manual.');
+          if (precio <= 0) throw new Error('El precio de "' + nom + '" debe ser mayor a 0.');
+          if (cm <= 0) throw new Error('Cantidad inválida para "' + nom + '".');
+          return {
+            productoId: null, manual: true, codigo: '', nombre: nom, cantidad: cm,
+            precio: precio, costo: 0, subtotal: U.mul(precio, cm)
+          };
+        }
         var p = api.producto(it.productoId);
         if (!p) throw new Error('Un producto del carrito ya no existe.');
         var cant = U.r3(it.cantidad);
         if (cant <= 0) throw new Error('Cantidad inválida para "' + p.nombre + '".');
-        if (cant > p.stock) throw new Error('Stock insuficiente para "' + p.nombre + '" (disponible: ' + U.fmtCant(p.stock) + ').');
-        return {
+        if (cant > p.stock) throw new Error('Stock insuficiente para "' + p.nombre + '" (disponible: ' + api.fmtCant(p, p.stock) + ').');
+        var subtotal = U.mul(p.precioVenta, cant);
+        // A granel "por monto" (p. ej. Bs 5 de arroz): el importe pedido se respeta si corresponde a la cantidad
+        if (p.granel && it.importe !== undefined && it.importe !== null) {
+          var imp = U.r2(U.num(it.importe));
+          if (imp > 0 && Math.abs(imp - U.r2(p.precioVenta * cant)) <= U.r2(p.precioVenta * 0.0005) + 0.01) subtotal = imp;
+        }
+        var linea = {
           productoId: p.id, codigo: p.codigo, nombre: p.nombre, cantidad: cant,
-          precio: p.precioVenta, costo: p.precioCompra, subtotal: U.mul(p.precioVenta, cant)
+          precio: p.precioVenta, costo: p.precioCompra, subtotal: subtotal
         };
+        if (p.granel || (p.unidad && p.unidad !== 'unidad')) { linea.unidad = p.unidad; linea.granel = !!p.granel; }
+        return linea;
       });
       var subtotal = U.sum(lineas.map(function (l) { return l.subtotal; }));
       var descuento = U.r2(U.num(pago.descuento));
@@ -421,8 +463,9 @@ var DB = (function () {
       if (metodo === 'efectivo' && recibido < total) throw new Error('El monto recibido es menor al total.');
 
       lineas.forEach(function (l) {
+        if (l.manual) return; // Los artículos manuales no mueven stock
         var p = api.producto(l.productoId);
-        p.stock = U.r3(p.stock - l.cantidad);
+        p.stock = U.restaCant(p.stock, l.cantidad);
       });
       if (metodo === 'credito') cliente.creditoUsado = U.sum([cliente.creditoUsado, total]);
       api.data.secuencia.venta = (api.data.secuencia.venta || 0) + 1;
@@ -465,8 +508,8 @@ var DB = (function () {
         if (c && c.estado === 'cerrada') throw new Error('No se puede anular: la caja de esta venta ya fue cerrada.');
       }
       v.items.forEach(function (l) {
-        var p = api.producto(l.productoId);
-        if (p) p.stock = U.r3(p.stock + l.cantidad);
+        var p = !l.manual && l.productoId ? api.producto(l.productoId) : null;
+        if (p) p.stock = U.sumaCant(p.stock, l.cantidad);
       });
       if (v.metodo === 'credito' && v.clienteId) {
         var cl = api.cliente(v.clienteId);
@@ -964,6 +1007,9 @@ var DB = (function () {
       api.guardar();
     },
 
+    /** ¿Se permiten artículos manuales (fuera del catálogo) en la caja? (por defecto sí) */
+    permiteManual: function () { return api.data.config.permitirManual !== false; },
+
     /** Opciones del lector de códigos (solo el administrador las cambia; se aplican en la caja). */
     lector: function () { return api.data.config.lector || lectorInicial(); },
 
@@ -997,21 +1043,72 @@ var DB = (function () {
       api.guardar(true);
     },
 
-    /** Borra todos los datos del negocio (productos, ventas, cajas, clientes, empleados…). Las cuentas de usuario se conservan. */
-    reiniciar: function (conEjemplos) {
-      Auth.exigirAdmin();
+    /**
+     * "Empezar de cero": borra todos los datos del negocio (productos, categorías, ventas, cajas, ingresos,
+     * movimientos, clientes, empleados, conteos…). Se conservan las cuentas de usuario y la configuración.
+     * Exige la contraseña del administrador. Se guarda en el disco de inmediato.
+     */
+    reiniciar: function (clave) {
+      var admin = Auth.exigirAdmin();
+      if (!Auth.claveCorrecta(admin, clave)) throw new Error('La contraseña no es correcta.');
       var usuarios = api.data.usuarios;
+      var config = api.data.config;
       var rev = api.data.rev || 0;
       api.data = vacio();
       api.data.rev = rev;
       api.data.usuarios = usuarios;
+      api.data.config = config;
       asegurarAdmin(api.data);
-      if (conEjemplos) sembrar();
-      sincronizarCategorias(api.data);
+      sembrar();
       api.data.sembrado = true;
       api.guardar(true);
     }
   };
+
+  function validarIngreso(id, cantidad, costo) {
+    var p = api.producto(id);
+    if (!p) throw new Error('Producto no encontrado.');
+    if (U.r3(U.num(cantidad)) <= 0) throw new Error('La cantidad de "' + p.nombre + '" debe ser mayor a 0.');
+    if (costo !== null && costo !== undefined && String(costo).trim() !== '' && U.num(costo) < 0) {
+      throw new Error('El costo de "' + p.nombre + '" no puede ser negativo.');
+    }
+    return p;
+  }
+
+  function aplicarIngreso(u, p, cantidad, costo, nota, fecha, detalle) {
+    cantidad = U.r3(U.num(cantidad));
+    p.stock = U.sumaCant(p.stock, cantidad);
+    if (costo !== null && costo !== undefined && costo !== '' && U.num(costo) > 0) {
+      p.precioCompra = U.r2(U.num(costo));
+    }
+    api.data.ingresos.push({
+      id: U.uid(), productoId: p.id, codigo: p.codigo, nombre: p.nombre, cantidad: cantidad,
+      costo: p.precioCompra, monto: U.mul(p.precioCompra, cantidad), nota: txt(nota),
+      fecha: fecha, usuarioId: u.id, usuarioNombre: u.nombre
+    });
+    var ing = api.data.ingresos[api.data.ingresos.length - 1];
+    if (p.granel || (p.unidad && p.unidad !== 'unidad')) ing.unidad = p.unidad;
+    if (detalle) ing.detalle = txt(detalle).slice(0, 120);
+  }
+
+  /** Presentación de compra por defecto: {nombre, contenido > 0} o null. */
+  function normalizarPresentacion(x) {
+    if (!x || typeof x !== 'object') return null;
+    var contenido = U.r3(U.num(x.contenido));
+    if (contenido <= 0) return null;
+    return { nombre: txt(x.nombre).slice(0, 30) || 'Paquete', contenido: contenido };
+  }
+
+  /** Siguiente código interno libre (G0001, G0002…) para productos sin código de barras. */
+  function codigoInterno() {
+    var sec = api.data.secuencia;
+    var codigo;
+    do {
+      sec.interno = (Number(sec.interno) || 0) + 1;
+      codigo = 'G' + String(sec.interno).padStart(4, '0');
+    } while (api.porCodigo(codigo));
+    return codigo;
+  }
 
   function validarClave(clave) {
     if (String(clave || '').length < 4) throw new Error('La contraseña debe tener al menos 4 caracteres.');
@@ -1019,16 +1116,38 @@ var DB = (function () {
 
   function nombreCliente(c) { return (c.nombre + ' ' + (c.apellido || '')).trim(); }
 
-  /** Agrupa los productos vendidos: [{productoId, codigo, nombre, cantidad, importe, costo}] (más vendidos primero). */
+  /**
+   * Costo de una línea vendida para calcular la ganancia. Los artículos manuales no tienen costo
+   * conocido: se toma su importe como costo, así su ganancia cuenta como 0.
+   */
+  function costoLinea(l) { return l.manual ? U.r2(l.subtotal) : U.mul(l.costo || 0, l.cantidad); }
+  api.costoLinea = costoLinea;
+
+  /** Costo (para la ganancia) de todas las líneas de una venta. */
+  api.costoVenta = function (v) { return U.sum(v.items.map(costoLinea)); };
+
+  /** Importe de los artículos manuales de una lista de ventas (sin costo: ganancia 0). */
+  api.importeManual = function (ventas) {
+    return U.sum(ventas.map(function (v) {
+      return U.sum(v.items.filter(function (l) { return l.manual; }).map(function (l) { return l.subtotal; }));
+    }));
+  };
+
+  /** Agrupa los productos vendidos: [{productoId, codigo, nombre, cantidad, importe, costo, manual}] (más vendidos primero). */
   function agruparProductos(ventas) {
     var mapa = {};
     ventas.forEach(function (v) {
       v.items.forEach(function (l) {
-        var k = l.productoId || l.nombre;
-        if (!mapa[k]) mapa[k] = { productoId: l.productoId, codigo: l.codigo || '', nombre: l.nombre, cantidad: 0, importe: 0, costo: 0 };
-        mapa[k].cantidad = U.r3(mapa[k].cantidad + l.cantidad);
+        var k = l.manual ? 'manual:' + String(l.nombre).toLowerCase() : l.productoId || l.nombre;
+        if (!mapa[k]) {
+          mapa[k] = {
+            productoId: l.productoId || null, codigo: l.codigo || '', nombre: l.manual ? l.nombre + ' (manual)' : l.nombre,
+            cantidad: 0, importe: 0, costo: 0, manual: !!l.manual, unidad: l.unidad || 'unidad', granel: !!l.granel
+          };
+        }
+        mapa[k].cantidad = U.sumaCant(mapa[k].cantidad, l.cantidad);
         mapa[k].importe = U.sum([mapa[k].importe, l.subtotal]);
-        mapa[k].costo = U.sum([mapa[k].costo, U.mul(l.costo || 0, l.cantidad)]);
+        mapa[k].costo = U.sum([mapa[k].costo, costoLinea(l)]);
       });
     });
     return Object.keys(mapa).map(function (k) { return mapa[k]; })
@@ -1125,14 +1244,9 @@ var DB = (function () {
     return true;
   }
 
+  /** Primer uso: base vacía (sin productos de ejemplo), solo la categoría "General". */
   function sembrar() {
-    PRODUCTOS_EJEMPLO.forEach(function (f) {
-      api.data.productos.push({
-        id: U.uid(), codigo: f[0], nombre: f[1], categoria: f[2], ubicacion: '',
-        precioCompra: f[3], precioVenta: f[4], stock: f[5], stockMinimo: f[6],
-        creado: ahora()
-      });
-    });
+    asegurarCategoria(api.data, 'General');
   }
 
   /** Normaliza datos guardados o importados. Migra datos de versiones anteriores sin perder nada. */
@@ -1159,6 +1273,7 @@ var DB = (function () {
       sembrado: !!d.sembrado
     };
     out.config.lector = normalizarLector(out.config.lector);
+    out.config.permitirManual = out.config.permitirManual !== false;
     out.productos.forEach(function (p) {
       p.id = p.id || U.uid();
       p.precioCompra = U.r2(U.num(p.precioCompra));
@@ -1169,6 +1284,10 @@ var DB = (function () {
       p.nombre = String(p.nombre || '');
       p.categoria = String(p.categoria || 'General').trim() || 'General';
       p.ubicacion = String(p.ubicacion || '');
+      p.unidad = UNIDADES[p.unidad] ? p.unidad : 'unidad';
+      p.granel = !!p.granel && p.unidad !== 'unidad';
+      p.codigoInterno = !!p.codigoInterno;
+      p.presentacion = normalizarPresentacion(p.presentacion);
     });
     out.categorias = out.categorias.filter(function (c) { return c && txt(c.nombre); });
     out.categorias.forEach(function (c) {

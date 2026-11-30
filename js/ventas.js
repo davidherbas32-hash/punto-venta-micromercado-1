@@ -25,7 +25,7 @@ var Ventas = (function () {
   }
 
   function resumenItems(v) {
-    var txt = v.items.map(function (l) { return U.fmtCant(l.cantidad) + '× ' + l.nombre; }).join(', ');
+    var txt = v.items.map(function (l) { return Ticket.cantidadLinea(l) + '× ' + Ticket.nombreLinea(l); }).join(', ');
     return txt.length > 70 ? txt.slice(0, 67) + '…' : txt;
   }
 
@@ -83,7 +83,8 @@ var Ventas = (function () {
     var v = DB.venta(id);
     if (!v) return;
     var filas = v.items.map(function (l) {
-      return '<tr><td>' + e(l.nombre) + '</td><td class="num">' + e(U.fmtCant(l.cantidad)) + '</td>' +
+      return '<tr><td>' + e(Ticket.nombreLinea(l)) + (l.manual ? ' <span class="badge aviso">sin costo</span>' : '') +
+        '</td><td class="num">' + e(Ticket.cantidadLinea(l)) + '</td>' +
         '<td class="num">' + e(U.fmt(l.precio)) + '</td><td class="num">' + e(U.fmt(l.subtotal)) + '</td></tr>';
     }).join('');
     var html = '<div class="detalle-venta">' +
@@ -161,11 +162,12 @@ var Ventas = (function () {
       },
       {
         nombre: 'Detalle', moneda: [5, 6, 7],
-        filas: [['Factura N°', 'Fecha', 'Código', 'Producto', 'Cantidad', 'Precio', 'Subtotal', 'Costo', 'Estado']].concat(
+        filas: [['Factura N°', 'Fecha', 'Código', 'Producto', 'Cantidad', 'Precio', 'Subtotal', 'Costo', 'Estado', 'Unidad', 'Tipo']].concat(
           lista.reduce(function (acc, v) {
             return acc.concat(v.items.map(function (l) {
-              return [Ticket.numero(v), U.fmtFecha(v.fecha), l.codigo || '', l.nombre, l.cantidad, l.precio, l.subtotal,
-                U.mul(l.costo || 0, l.cantidad), v.anulada ? 'Anulada' : 'Válida'];
+              return [Ticket.numero(v), U.fmtFecha(v.fecha), l.manual ? 'MANUAL' : l.codigo || '', l.nombre, l.cantidad, l.precio, l.subtotal,
+                l.manual ? '' : U.mul(l.costo || 0, l.cantidad), v.anulada ? 'Anulada' : 'Válida',
+                DB.UNIDADES[l.unidad] || DB.UNIDADES.unidad, l.manual ? 'Artículo manual (sin costo)' : 'Catálogo'];
             }));
           }, []))
       }
@@ -227,7 +229,7 @@ var MisVentas = (function () {
       html += '<tr><td colspan="8" class="vacio">Todavía no registró ventas hoy.</td></tr>';
     } else {
       html += lista.map(function (v) {
-        var items = v.items.map(function (l) { return U.fmtCant(l.cantidad) + '× ' + l.nombre; }).join(', ');
+        var items = v.items.map(function (l) { return Ticket.cantidadLinea(l) + '× ' + Ticket.nombreLinea(l); }).join(', ');
         if (items.length > 70) items = items.slice(0, 67) + '…';
         return '<tr class="' + (v.anulada ? 'fila-anulada' : '') + '" data-id="' + e(v.id) + '">' +
           '<td class="mono">' + e(Ticket.numero(v)) + '</td>' +

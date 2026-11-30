@@ -25,7 +25,7 @@ var Caja = (function () {
     return '<table class="tabla compacta tabla-productos-turno"><thead><tr><th>Producto</th><th class="num">Cant.</th>' +
       '<th class="num">Importe</th></tr></thead><tbody>' +
       prods.map(function (p) {
-        return '<tr><td>' + e(p.nombre) + '</td><td class="num">' + e(U.fmtCant(p.cantidad)) + '</td><td class="num">' + e(U.fmt(p.importe)) + '</td></tr>';
+        return '<tr><td>' + e(p.nombre) + '</td><td class="num">' + e(Ticket.cantidadLinea(p)) + '</td><td class="num">' + e(U.fmt(p.importe)) + '</td></tr>';
       }).join('') + '</tbody></table>';
   }
 
@@ -317,8 +317,8 @@ var Caja = (function () {
       },
       {
         nombre: 'Productos vendidos', moneda: [3],
-        filas: [['Código', 'Producto', 'Cantidad', 'Importe']].concat((r.productos || []).map(function (p) {
-          return [p.codigo, p.nombre, p.cantidad, p.importe];
+        filas: [['Código', 'Producto', 'Cantidad', 'Importe', 'Unidad']].concat((r.productos || []).map(function (p) {
+          return [p.codigo, p.nombre, p.cantidad, p.importe, DB.UNIDADES[p.unidad] || DB.UNIDADES.unidad];
         }))
       },
       {

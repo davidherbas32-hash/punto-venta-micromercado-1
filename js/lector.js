@@ -1,10 +1,15 @@
 /* Lector de códigos de barras / QR en modo teclado (USB o Bluetooth HID).
    El lector "escribe" el código muy rápido (pocos ms entre caracteres) y termina con Enter o Tab.
-   Con la opción activada (Configuración → Lector de códigos) en la pantalla de venta:
-   - se detecta el escaneo aunque el foco esté en otro campo y se agrega el producto por código;
-   - el buscador conserva el foco (sin quitárselo a modales ni a campos donde se está escribiendo);
+   Con la opción activada (Configuración → Lector de códigos):
+   - en la pantalla de venta (cajera) se detecta el escaneo aunque el foco esté en otro campo y se agrega
+     el producto por código; el buscador conserva el foco (sin quitárselo a modales ni a campos donde se
+     está escribiendo);
+   - en Ingreso de mercadería (administrador) el código va al lote del ingreso (Ingresos.escaneado) y el
+     campo "Escanee o escriba código / nombre" conserva el foco;
+   - en Productos (administrador) se abre el producto escaneado, o el formulario nuevo con el código;
    - "3*" escrito antes de escanear agrega 3 unidades;
-   - de un QR con URL o JSON se extrae el código (codigo / code / id…). */
+   - de un QR con URL o JSON se extrae el código (codigo / code / id…) y, para crear productos,
+     también el nombre y los precios si vienen (extraerDatos). */
 'use strict';
 
 var Lector = (function () {
@@ -57,6 +62,58 @@ var Lector = (function () {
     return t;
   }
 
+  /** Campos de un QR con JSON o URL ({} si es texto simple), con las claves en minúsculas. */
+  function camposQR(texto) {
+    var t = String(texto === null || texto === undefined ? '' : texto).trim();
+    var mapa = {};
+    if (/^[{[]/.test(t)) {
+      try {
+        var o = JSON.parse(t);
+        if (Array.isArray(o)) o = o[0];
+        if (o && typeof o === 'object') Object.keys(o).forEach(function (k) { mapa[k.toLowerCase()] = o[k]; });
+        return mapa;
+      } catch (e) { /* no es JSON */ }
+    }
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(t) || /^(www\.|\?)/i.test(t) || /[?&][^=\s&]+=/.test(t)) {
+      try {
+        var u = new URL(/^www\./i.test(t) ? 'http://' + t : t, 'http://x/');
+        u.searchParams.forEach(function (val, k) { if (!(k.toLowerCase() in mapa)) mapa[k.toLowerCase()] = val; });
+      } catch (e) { /* no es URL */ }
+    }
+    return mapa;
+  }
+
+  function primero(mapa, claves) {
+    for (var i = 0; i < claves.length; i++) {
+      var v = mapa[claves[i]];
+      if ((typeof v === 'string' || typeof v === 'number') && String(v).trim()) return String(v).trim();
+    }
+    return '';
+  }
+
+  /**
+   * Datos para crear un producto a partir de lo escaneado: { codigo, nombre, precioVenta, precioCompra, categoria }.
+   * Si el QR trae JSON o una URL con campos nombre / precio / costo / categoria (…), se toman; si no, solo el código.
+   */
+  function extraerDatos(texto) {
+    var m = camposQR(texto);
+    return {
+      codigo: extraerCodigo(texto),
+      nombre: primero(m, ['nombre', 'name', 'producto', 'descripcion', 'descripción', 'description', 'title']),
+      precioVenta: primero(m, ['precio', 'precioventa', 'precio_venta', 'pv', 'price', 'pvp']),
+      precioCompra: primero(m, ['costo', 'preciocompra', 'precio_compra', 'pc', 'cost']),
+      categoria: primero(m, ['categoria', 'categoría', 'category'])
+    };
+  }
+
+  /** "3*" (o "1.5*") al inicio: cantidad con multiplicador. Devuelve { cantidad, resto } o null. */
+  function multiplicador(texto) {
+    var m = /^\s*(\d+(?:[.,]\d+)?)\s*\*\s*(.*)$/.exec(texto || '');
+    if (!m) return null;
+    var c = U.r3(parseFloat(m[1].replace(',', '.')));
+    return c > 0 ? { cantidad: c, resto: m[2] } : null;
+  }
+
   /* ---------- Sonido ---------- */
   /** Pitido corto (ok) o dos tonos graves (no encontrado / error). */
   function pitar(ok) {
@@ -83,9 +140,24 @@ var Lector = (function () {
     } catch (e) { /* sin sonido */ }
   }
 
-  /* ---------- Detección en la pantalla de venta ---------- */
-  function enVenta() {
-    return activo() && !U.$('#app').hidden && Auth.puedeVer('venta') && App.vistaActual() === 'venta';
+  /* ---------- Pantallas donde se usa el lector ---------- */
+  /**
+   * Pantalla actual que recibe escaneos, o null. input = campo propio de escaneo (conserva el foco y lo
+   * limpia la propia pantalla); conModal = qué modal se puede cerrar con un escaneo.
+   */
+  function contexto() {
+    if (!activo() || U.$('#app').hidden) return null;
+    var v = App.vistaActual();
+    if (v === 'venta' && Auth.puedeVer('venta')) {
+      return { input: '#pos-buscar', recibir: function (t, pre) { POS.escaneado(t, pre); }, conModal: POS.ticketAbierto };
+    }
+    if (v === 'ingresos' && Auth.puedeVer('ingresos')) {
+      return { input: '#ing-scan', recibir: function (t, pre) { Ingresos.escaneado(t, pre); } };
+    }
+    if (v === 'productos' && Auth.puedeVer('productos')) {
+      return { input: null, recibir: function (t) { Productos.escaneado(t); } };
+    }
+    return null;
   }
 
   function editable(el) {
@@ -96,16 +168,17 @@ var Lector = (function () {
 
   function reiniciar() { buffer = ''; objetivo = null; previo = null; }
 
-  /** Quita del campo con foco los caracteres que escribió el lector. */
-  function restaurar() {
-    if (!objetivo || previo === null || !document.contains(objetivo) || objetivo.id === 'pos-buscar') return;
+  /** Quita del campo con foco los caracteres que escribió el lector (salvo en el campo propio de escaneo). */
+  function restaurar(propio) {
+    if (!objetivo || previo === null || !document.contains(objetivo) || objetivo === propio) return;
     if (objetivo.value === previo) return;
     objetivo.value = previo;
     objetivo.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
   function alTeclear(ev) {
-    if (!enVenta()) { if (buffer) reiniciar(); return; }
+    var ctx = contexto();
+    if (!ctx) { if (buffer) reiniciar(); return; }
     if (ev.isComposing || ev.ctrlKey || ev.altKey || ev.metaKey) { reiniciar(); return; }
     var o = op();
     var t = ahora();
@@ -127,28 +200,30 @@ var Lector = (function () {
     var esLector = buffer.length >= o.minLargo && t - ultimo <= o.msMax * 2;
     if (!esLector) { reiniciar(); return; }
     if (U.modalAbierto()) {
-      // Solo se acepta sobre el ticket de la venta recién registrada (se cierra y se sigue vendiendo)
-      if (!POS.ticketAbierto()) { reiniciar(); return; }
+      // En la venta solo se acepta sobre el ticket recién registrado (se cierra y se sigue vendiendo).
+      // Con otra ventana abierta (p. ej. el formulario de producto) el campo con foco recibe el código tal cual.
+      if (!ctx.conModal || !ctx.conModal()) { reiniciar(); return; }
       U.cerrarModal();
     }
     ev.preventDefault();
     ev.stopImmediatePropagation();
-    var buscar = U.$('#pos-buscar');
-    var prefijo = objetivo === buscar ? (previo || '') : buscar.value;
+    var campo = ctx.input ? U.$(ctx.input) : null;
+    var prefijo = !campo ? '' : objetivo === campo ? (previo || '') : campo.value;
     var texto = buffer;
     var msPorCar = buffer.length > 1 ? (ultimo - inicio) / (buffer.length - 1) : 0;
-    restaurar();
+    restaurar(campo);
     reiniciar();
     api.ultimo = { texto: texto, msPorCaracter: Math.round(msPorCar * 10) / 10 };
-    POS.escaneado(texto, prefijo);
+    ctx.recibir(texto, prefijo);
   }
 
-  /** Devuelve el foco al buscador si nadie está escribiendo en otro campo ni hay un modal. */
+  /** Devuelve el foco al campo de escaneo si nadie está escribiendo en otro campo ni hay un modal. */
   function reenfocar(forzar) {
-    if (!enVenta() || U.modalAbierto()) return;
+    var ctx = contexto();
+    if (!ctx || !ctx.input || U.modalAbierto()) return;
     var a = document.activeElement;
     if (!forzar && editable(a)) return;
-    var b = U.$('#pos-buscar');
+    var b = U.$(ctx.input);
     if (a !== b) b.focus();
   }
 
@@ -163,7 +238,8 @@ var Lector = (function () {
   }
 
   var api = {
-    iniciar: iniciar, extraerCodigo: extraerCodigo, pitar: pitar, activo: activo,
+    iniciar: iniciar, extraerCodigo: extraerCodigo, extraerDatos: extraerDatos, multiplicador: multiplicador, pitar: pitar, activo: activo,
+    contexto: contexto,
     reenfocar: reenfocar, editable: editable,
     ultimo: null, ultimoSonido: null
   };
