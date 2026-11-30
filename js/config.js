@@ -32,8 +32,9 @@ var Config = (function () {
     U.$('#lector-opciones').classList.toggle('apagado', !l.activo && !l.telefono);
     U.$('#lector-telefono-nota').textContent = !Telefono.disponible()
       ? 'El teléfono como lector está disponible solo en el programa de escritorio (PuntoVenta.exe).'
-      : l.telefono ? 'En la caja (y aquí, en la cabecera) aparece el botón “📱 Conectar teléfono” con el código QR para el celular. ' +
-        'En esta ventana los códigos van a Ingreso de mercadería o a Productos.' : '';
+      : l.telefono ? 'En la cabecera aparece “📱 Conectar teléfono” con el código QR (siempre el mismo). En el teléfono cada persona ' +
+        'entra con su usuario y contraseña: el administrador ingresa productos (van a Ingreso de mercadería) y la cajera cobra ' +
+        '(los códigos van a su caja).' : '';
   }
 
   function guardarLector() {

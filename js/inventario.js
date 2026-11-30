@@ -123,6 +123,7 @@ var Ingresos = (function () {
       ? e(lote.length + ' producto(s)') + ' · Total al costo: <strong>' + e(U.fmt(monto)) + '</strong>' : '';
     U.$('#ing-lote-registrar').disabled = !lote.length;
     U.$('#ing-lote-vaciar').disabled = !lote.length;
+    if (window.Telefono) Telefono.cambio(); // El teléfono del administrador ve la lista
   }
 
   /** Actualiza los cálculos de una fila sin volver a dibujarla (para no perder el foco al escribir). */
@@ -137,8 +138,17 @@ var Ingresos = (function () {
     totalLote();
   }
 
-  function registrarLote() {
-    if (!lote.length) { U.toast('Agregue productos al ingreso.', 'error'); U.$('#ing-scan').focus(); return; }
+  /**
+   * Guarda el ingreso en curso. op.remoto = pedido desde el teléfono (ya confirmado allí).
+   * Devuelve { ok, productos, monto } o { error }.
+   */
+  function registrarLote(op) {
+    op = op && op.remoto ? op : {};
+    if (!lote.length) {
+      U.toast('Agregue productos al ingreso.', 'error');
+      if (!op.remoto) U.$('#ing-scan').focus();
+      return { error: 'La lista del ingreso está vacía.' };
+    }
     var items = lote.map(function (x) {
       var p = DB.producto(x.productoId);
       var ef = efectivo(x);
@@ -152,7 +162,7 @@ var Ingresos = (function () {
     var r;
     try {
       r = DB.ingresarLote(items, U.$('#ing-lote-nota').value);
-    } catch (err) { U.toast(err.message, 'error'); return; }
+    } catch (err) { U.toast(err.message, 'error'); return { error: err.message }; }
     var monto = U.sum(items.map(function (it, i) { return U.mul(r[i].precioCompra, it.cantidad); }));
     lote = [];
     actual = null;
@@ -160,17 +170,37 @@ var Ingresos = (function () {
     renderLote();
     render();
     App.actualizarEstado();
-    U.toast('Ingreso registrado: ' + r.length + ' producto(s) por ' + U.fmt(monto) + '.');
-    U.$('#ing-scan').focus();
+    U.toast((op.remoto ? 'Ingreso registrado desde el teléfono: ' : 'Ingreso registrado: ') + r.length + ' producto(s) por ' + U.fmt(monto) + '.');
+    if (!op.remoto || !U.modalAbierto()) U.$('#ing-scan').focus();
+    return { ok: true, productos: r.length, monto: monto };
   }
 
-  function vaciarLote() {
-    if (!lote.length) return;
-    if (!confirm('¿Quitar los ' + lote.length + ' producto(s) del ingreso en curso?')) return;
+  /** Vacía el ingreso en curso. forzar = sin preguntar (el teléfono ya lo confirmó). Devuelve cuántos quitó. */
+  function vaciarLote(forzar) {
+    var n = lote.length;
+    if (!n) return 0;
+    if (forzar !== true && !confirm('¿Quitar los ' + n + ' producto(s) del ingreso en curso?')) return 0;
     lote = [];
     actual = null;
     renderLote();
-    U.$('#ing-scan').focus();
+    if (forzar !== true) U.$('#ing-scan').focus();
+    return n;
+  }
+
+  /** Ingreso en curso para el teléfono del administrador (textos ya formateados). */
+  function resumen() {
+    var items = lote.map(function (x) {
+      var p = DB.producto(x.productoId);
+      var ef = efectivo(x);
+      return {
+        nombre: p ? p.nombre : '?',
+        cantidad: p && p.granel ? U.r3(ef.cantidad).toFixed(3) : U.fmtCant(ef.cantidad),
+        unidad: p ? DB.unidad(p) : 'u.',
+        costo: U.fmt(ef.costo),
+        monto: U.fmt(ef.monto)
+      };
+    });
+    return { items: items, total: U.fmt(U.sum(lote.map(function (x) { return efectivo(x).monto; }))) };
   }
 
   /* ---------- Escaneo y búsqueda ---------- */
@@ -399,13 +429,13 @@ var Ingresos = (function () {
         if (f) { f.focus(); f.select(); }
       }
     });
-    U.$('#ing-lote-registrar').addEventListener('click', registrarLote);
-    U.$('#ing-lote-vaciar').addEventListener('click', vaciarLote);
+    U.$('#ing-lote-registrar').addEventListener('click', function () { registrarLote(); });
+    U.$('#ing-lote-vaciar').addEventListener('click', function () { vaciarLote(); });
   }
 
   function estadoLector() {
     var l = DB.lector();
-    U.$('#ing-lector-estado').textContent = l.activo ? '· Lector: activo' : l.telefono ? '· Puede usar el teléfono como lector (📱 en la cabecera)' : '· Sin lector: escriba el nombre o el código';
+    U.$('#ing-lector-estado').textContent = l.activo ? '· Lector: activo' : l.telefono ? '· Teléfono: entre con su usuario en el teléfono y escanee (📱 en la cabecera)' : '· Sin lector: escriba el nombre o el código';
   }
 
   function filtrados() {
@@ -548,7 +578,7 @@ var Ingresos = (function () {
 
   return {
     iniciar: iniciar, mostrar: mostrar, periodo: periodo, escaneado: escaneado, agregarALote: agregarALote,
-    aceptaEscaneoConModal: aceptaEscaneoConModal, lote: function () { return lote.map(function (x) { return Object.assign({}, x, efectivo(x)); }); }
+    aceptaEscaneoConModal: aceptaEscaneoConModal, registrarLote: registrarLote, vaciarLote: vaciarLote, resumen: resumen, lote: function () { return lote.map(function (x) { return Object.assign({}, x, efectivo(x)); }); }
   };
 })();
 

@@ -385,6 +385,7 @@ var POS = (function () {
     aviso.hidden = cajaAbierta;
     aviso.innerHTML = 'Su caja está cerrada. Debe abrirla antes de vender. <a href="#caja">Abrir caja</a>';
     if (!cajaAbierta) btn.disabled = true;
+    if (window.Telefono) Telefono.cambio(); // El teléfono de la cajera ve el carrito
   }
 
   function renderBilletes() {
@@ -396,23 +397,18 @@ var POS = (function () {
   }
 
   /* ---------- Cobro ---------- */
+  /** Registra la venta (F1, botón COBRAR o COBRAR en el teléfono). Devuelve { venta } o { error }. */
   function cobrar() {
-    if (U.modalAbierto()) return;
-    if (!DB.cajaAbierta()) {
-      U.toast('Debe abrir su caja antes de vender.', 'error');
-      return;
-    }
-    if (!carrito.length) {
-      U.toast('Agregue productos al carrito antes de cobrar.', 'error');
-      U.$('#pos-buscar').focus();
-      return;
-    }
+    var fallo = function (msg, campo) {
+      U.toast(msg, 'error');
+      if (campo) U.$(campo).focus();
+      return { error: msg };
+    };
+    if (U.modalAbierto()) return { error: 'Hay una ventana abierta en la computadora.' };
+    if (!DB.cajaAbierta()) return fallo('Debe abrir su caja antes de vender.');
+    if (!carrito.length) return fallo('Agregue productos al carrito antes de cobrar.', '#pos-buscar');
     var t = calcular();
-    if (metodo === 'efectivo' && t.recibido < t.total) {
-      U.toast('El monto recibido es menor al total.', 'error');
-      U.$('#pos-recibido').focus();
-      return;
-    }
+    if (metodo === 'efectivo' && t.recibido < t.total) return fallo('El monto recibido es menor al total.', '#pos-recibido');
     var venta;
     try {
       venta = DB.registrarVenta(carrito.map(function (it) {
@@ -422,8 +418,7 @@ var POS = (function () {
         metodo: metodo, descuento: t.descuento, recibido: t.recibido, clienteId: clienteActual() ? clienteId : null
       });
     } catch (err) {
-      U.toast(err.message, 'error');
-      return;
+      return fallo(err.message);
     }
     carrito = [];
     seleccionado = null;
@@ -445,6 +440,7 @@ var POS = (function () {
       ],
       alCerrar: function () { U.$('#pos-buscar').focus(); }
     });
+    return { venta: venta };
   }
 
   function fijarMetodo(m) {
@@ -759,9 +755,42 @@ var POS = (function () {
 
   function tieneItems() { return carrito.length > 0; }
 
+  /** Carrito para el teléfono de la cajera: líneas con cantidad, unidad y subtotal (texto), total y método. */
+  function resumen() {
+    var items = [];
+    carrito.forEach(function (it) {
+      var d = datosItem(it);
+      if (!d) return;
+      var p = d.producto;
+      items.push({
+        nombre: d.nombre,
+        cantidad: p && p.granel ? U.r3(it.cantidad).toFixed(3) : U.fmtCant(it.cantidad),
+        unidad: p ? DB.unidad(p) : 'u.',
+        subtotal: U.fmt(d.subtotal)
+      });
+    });
+    var t = calcular();
+    return { items: items, total: U.fmt(t.total), metodo: metodo };
+  }
+
+  /** Quita el último producto agregado (botón del teléfono). Devuelve su nombre o ''. */
+  function quitarUltimo() {
+    if (!carrito.length) return '';
+    var d = datosItem(carrito[0]);
+    quitar(clave(carrito[0])); // El último agregado está primero
+    return d ? d.nombre : 'producto';
+  }
+
+  /** Vacía el carrito sin preguntar (el teléfono ya lo confirmó). Devuelve cuántas líneas quitó. */
+  function vaciarRemoto() {
+    var n = carrito.length;
+    if (n) vaciar();
+    return n;
+  }
+
   return {
     iniciar: iniciar, mostrar: mostrar, cobrar: cobrar, refrescar: refrescar,
-    limpiar: limpiar, tieneItems: tieneItems, tecla: tecla,
+    limpiar: limpiar, tieneItems: tieneItems, tecla: tecla, resumen: resumen, quitarUltimo: quitarUltimo, vaciarRemoto: vaciarRemoto,
     escaneado: escaneado, ticketAbierto: ticketAbierto, articuloManual: articuloManual
   };
 })();
