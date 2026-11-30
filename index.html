@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Punto de Venta - Micromercado</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="lateral" id="lateral">
+      <div class="marca">
+        <span class="marca-icono" aria-hidden="true">🛒</span>
+        <div>
+          <strong id="marca-nombre">Micromercado</strong>
+          <small>Punto de venta</small>
+        </div>
+      </div>
+      <nav class="menu" id="menu">
+        <a href="#venta" data-vista="venta"><span aria-hidden="true">🧾</span> Venta</a>
+        <a href="#productos" data-vista="productos"><span aria-hidden="true">📦</span> Productos</a>
+        <a href="#ventas" data-vista="ventas"><span aria-hidden="true">📋</span> Ventas</a>
+        <a href="#caja" data-vista="caja"><span aria-hidden="true">💵</span> Caja</a>
+        <a href="#reportes" data-vista="reportes"><span aria-hidden="true">📊</span> Reportes</a>
+        <a href="#config" data-vista="config"><span aria-hidden="true">⚙️</span> Configuración</a>
+      </nav>
+      <div class="lateral-pie">
+        <div id="estado-caja" class="estado-caja"></div>
+        <div class="atajos">
+          <kbd>F2</kbd> Buscar &nbsp; <kbd>F9</kbd> Cobrar
+        </div>
+      </div>
+    </aside>
+
+    <main class="contenido">
+      <!-- ============ VENTA ============ -->
+      <section class="vista" id="vista-venta" hidden>
+        <div class="pos">
+          <div class="pos-izq panel">
+            <div class="buscador">
+              <input type="text" id="pos-buscar" class="input-grande" autocomplete="off"
+                     placeholder="Escanee el código de barras o escriba el nombre (F2)"
+                     aria-label="Buscar producto">
+            </div>
+            <div class="filtros-cat" id="pos-categorias"></div>
+            <div class="grilla-productos" id="pos-productos"></div>
+          </div>
+
+          <div class="pos-der panel">
+            <div class="carrito-cab">
+              <h2>Carrito</h2>
+              <button type="button" class="btn btn-chico" id="pos-vaciar">Vaciar</button>
+            </div>
+            <div class="carrito" id="pos-carrito"></div>
+
+            <div class="totales">
+              <div class="fila"><span>Subtotal</span><strong id="pos-subtotal">0.00</strong></div>
+              <div class="fila descuento">
+                <label for="pos-descuento">Descuento</label>
+                <div class="descuento-ctrl">
+                  <input type="text" inputmode="decimal" id="pos-descuento" value="" placeholder="0">
+                  <select id="pos-descuento-tipo" aria-label="Tipo de descuento">
+                    <option value="monto">Monto</option>
+                    <option value="porc">%</option>
+                  </select>
+                </div>
+              </div>
+              <div class="fila total"><span>TOTAL</span><strong id="pos-total">0.00</strong></div>
+            </div>
+
+            <div class="pago">
+              <div class="metodos" role="radiogroup" aria-label="Método de pago">
+                <button type="button" class="metodo activo" data-metodo="efectivo">💵 Efectivo</button>
+                <button type="button" class="metodo" data-metodo="qr">📱 QR</button>
+                <button type="button" class="metodo" data-metodo="tarjeta">💳 Tarjeta</button>
+              </div>
+              <div id="pos-efectivo" class="efectivo">
+                <div class="fila">
+                  <label for="pos-recibido">Recibido</label>
+                  <input type="text" inputmode="decimal" id="pos-recibido" placeholder="0.00">
+                </div>
+                <div class="billetes" id="pos-billetes"></div>
+                <div class="fila cambio"><span>Cambio</span><strong id="pos-cambio">0.00</strong></div>
+              </div>
+              <button type="button" class="btn primario btn-cobrar" id="pos-cobrar">Cobrar (F9)</button>
+              <div id="pos-aviso-caja" class="aviso" hidden></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ PRODUCTOS ============ -->
+      <section class="vista" id="vista-productos" hidden>
+        <div class="cab-vista">
+          <h1>Productos e inventario</h1>
+          <div class="acciones">
+            <button type="button" class="btn primario" id="prod-nuevo">+ Nuevo producto</button>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="barra-filtros">
+            <input type="search" id="prod-buscar" placeholder="Buscar por nombre, código o categoría" aria-label="Buscar productos">
+            <select id="prod-categoria" aria-label="Filtrar por categoría"></select>
+            <label class="check"><input type="checkbox" id="prod-solo-bajo"> Solo stock bajo</label>
+          </div>
+          <div class="tabla-scroll">
+            <table class="tabla" id="prod-tabla">
+              <thead>
+                <tr>
+                  <th>Código</th><th>Nombre</th><th>Categoría</th>
+                  <th class="num">P. compra</th><th class="num">P. venta</th>
+                  <th class="num">Stock</th><th class="num">Mín.</th><th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p class="pie-tabla" id="prod-resumen"></p>
+        </div>
+      </section>
+
+      <!-- ============ VENTAS ============ -->
+      <section class="vista" id="vista-ventas" hidden>
+        <div class="cab-vista">
+          <h1>Historial de ventas</h1>
+        </div>
+        <div class="panel">
+          <div class="barra-filtros">
+            <label>Desde <input type="date" id="ventas-desde"></label>
+            <label>Hasta <input type="date" id="ventas-hasta"></label>
+            <select id="ventas-metodo" aria-label="Método de pago">
+              <option value="">Todos los métodos</option>
+              <option value="efectivo">Efectivo</option>
+              <option value="qr">QR</option>
+              <option value="tarjeta">Tarjeta</option>
+            </select>
+            <label class="check"><input type="checkbox" id="ventas-anuladas" checked> Mostrar anuladas</label>
+          </div>
+          <div class="tabla-scroll">
+            <table class="tabla" id="ventas-tabla">
+              <thead>
+                <tr>
+                  <th>N°</th><th>Fecha</th><th>Productos</th><th>Método</th>
+                  <th class="num">Total</th><th>Estado</th><th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p class="pie-tabla" id="ventas-resumen"></p>
+        </div>
+      </section>
+
+      <!-- ============ CAJA ============ -->
+      <section class="vista" id="vista-caja" hidden>
+        <div class="cab-vista"><h1>Caja</h1></div>
+        <div id="caja-contenido"></div>
+      </section>
+
+      <!-- ============ REPORTES ============ -->
+      <section class="vista" id="vista-reportes" hidden>
+        <div class="cab-vista">
+          <h1>Reportes</h1>
+          <div class="barra-filtros">
+            <label>Desde <input type="date" id="rep-desde"></label>
+            <label>Hasta <input type="date" id="rep-hasta"></label>
+            <button type="button" class="btn btn-chico" id="rep-hoy">Hoy</button>
+          </div>
+        </div>
+        <div id="rep-contenido"></div>
+      </section>
+
+      <!-- ============ CONFIGURACIÓN ============ -->
+      <section class="vista" id="vista-config" hidden>
+        <div class="cab-vista"><h1>Configuración</h1></div>
+        <div class="config-grid">
+          <form class="panel" id="config-form" autocomplete="off">
+            <h2>Datos del negocio</h2>
+            <label>Nombre del negocio <input type="text" name="nombre" required maxlength="80"></label>
+            <label>Dirección <input type="text" name="direccion" maxlength="120"></label>
+            <label>NIT <input type="text" name="nit" maxlength="30"></label>
+            <label>Teléfono <input type="text" name="telefono" maxlength="30"></label>
+            <label>Símbolo de moneda <input type="text" name="moneda" required maxlength="6"></label>
+            <label>Mensaje al pie del ticket <input type="text" name="mensajeTicket" maxlength="120"></label>
+            <button type="submit" class="btn primario">Guardar configuración</button>
+          </form>
+
+          <div class="panel">
+            <h2>Respaldo de datos</h2>
+            <p>Descargue una copia de todos los datos (productos, ventas, cajas y configuración) en un archivo JSON,
+               o restaure una copia guardada anteriormente.</p>
+            <div class="acciones-col">
+              <button type="button" class="btn primario" id="config-exportar">⬇ Exportar respaldo (JSON)</button>
+              <label class="btn" for="config-importar">⬆ Importar respaldo (JSON)</label>
+              <input type="file" id="config-importar" accept="application/json,.json" hidden>
+            </div>
+            <h2 class="separado">Zona de peligro</h2>
+            <p>Borra todos los datos guardados en este navegador. Esta acción no se puede deshacer.</p>
+            <div class="acciones-col">
+              <button type="button" class="btn peligro" id="config-reiniciar">Reiniciar datos</button>
+            </div>
+            <p class="nota" id="config-info"></p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal genérico -->
+  <div class="modal-fondo" id="modal-fondo" hidden>
+    <div class="modal" id="modal" role="dialog" aria-modal="true"></div>
+  </div>
+
+  <!-- Avisos -->
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
+  <!-- Área de impresión del ticket -->
+  <div id="area-impresion" aria-hidden="true"></div>
+
+  <script src="js/utils.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/ticket.js"></script>
+  <script src="js/pos.js"></script>
+  <script src="js/productos.js"></script>
+  <script src="js/ventas.js"></script>
+  <script src="js/caja.js"></script>
+  <script src="js/reportes.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

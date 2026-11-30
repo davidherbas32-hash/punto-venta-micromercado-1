@@ -1,0 +1,78 @@
+/* Generación e impresión del ticket (comprobante) de venta para papel de 80 mm. */
+'use strict';
+
+var Ticket = (function () {
+  var NOMBRES_METODO = { efectivo: 'Efectivo', qr: 'QR', tarjeta: 'Tarjeta' };
+
+  function nombreMetodo(m) { return NOMBRES_METODO[m] || m; }
+
+  function numero(v) { return String(v.numero).padStart(6, '0'); }
+
+  /** HTML del ticket para una venta. */
+  function html(v) {
+    var c = DB.data.config;
+    var e = U.esc;
+    var filas = v.items.map(function (l) {
+      return '<tr><td colspan="3" class="t-nombre">' + e(l.nombre) + '</td></tr>' +
+        '<tr><td>' + e(U.fmtCant(l.cantidad)) + ' x ' + e(U.r2(l.precio).toFixed(2)) + '</td>' +
+        '<td></td><td class="t-der">' + e(U.r2(l.subtotal).toFixed(2)) + '</td></tr>';
+    }).join('');
+    return '<div class="ticket">' +
+      '<div class="t-centro t-titulo">' + e(c.nombre) + '</div>' +
+      (c.direccion ? '<div class="t-centro">' + e(c.direccion) + '</div>' : '') +
+      (c.telefono ? '<div class="t-centro">Tel.: ' + e(c.telefono) + '</div>' : '') +
+      (c.nit ? '<div class="t-centro">NIT: ' + e(c.nit) + '</div>' : '') +
+      '<div class="t-linea"></div>' +
+      '<div>Ticket N°: ' + e(numero(v)) + '</div>' +
+      '<div>Fecha: ' + e(U.fmtFecha(v.fecha)) + '</div>' +
+      (v.anulada ? '<div class="t-centro t-anulada">*** VENTA ANULADA ***</div>' : '') +
+      '<div class="t-linea"></div>' +
+      '<table class="t-tabla"><tbody>' + filas + '</tbody></table>' +
+      '<div class="t-linea"></div>' +
+      '<table class="t-tabla"><tbody>' +
+      '<tr><td>Subtotal</td><td class="t-der">' + e(U.fmt(v.subtotal)) + '</td></tr>' +
+      (v.descuento > 0 ? '<tr><td>Descuento</td><td class="t-der">-' + e(U.fmt(v.descuento)) + '</td></tr>' : '') +
+      '<tr class="t-total"><td>TOTAL</td><td class="t-der">' + e(U.fmt(v.total)) + '</td></tr>' +
+      '<tr><td>Pago: ' + e(nombreMetodo(v.metodo)) + '</td><td></td></tr>' +
+      (v.metodo === 'efectivo'
+        ? '<tr><td>Recibido</td><td class="t-der">' + e(U.fmt(v.recibido)) + '</td></tr>' +
+          '<tr><td>Cambio</td><td class="t-der">' + e(U.fmt(v.cambio)) + '</td></tr>'
+        : '') +
+      '</tbody></table>' +
+      '<div class="t-linea"></div>' +
+      (c.mensajeTicket ? '<div class="t-centro">' + e(c.mensajeTicket) + '</div>' : '') +
+      '</div>';
+  }
+
+  /** Imprime el ticket usando window.print y el CSS de impresión. */
+  function imprimir(v) {
+    var area = U.$('#area-impresion');
+    area.innerHTML = html(v);
+    document.body.classList.add('imprimiendo');
+    var limpiar = function () {
+      document.body.classList.remove('imprimiendo');
+      window.removeEventListener('afterprint', limpiar);
+    };
+    window.addEventListener('afterprint', limpiar);
+    setTimeout(function () {
+      window.print();
+      // Algunos navegadores no disparan afterprint
+      setTimeout(limpiar, 1000);
+    }, 50);
+  }
+
+  /** Muestra una vista previa del ticket con botón para imprimir. */
+  function mostrar(v, titulo) {
+    U.modal({
+      titulo: titulo || ('Ticket N° ' + numero(v)),
+      ancho: '420px',
+      html: '<div class="ticket-previa">' + html(v) + '</div>',
+      botones: [
+        { texto: 'Cerrar', clase: '' },
+        { texto: '🖨 Imprimir', clase: 'primario', accion: function () { imprimir(v); return false; } }
+      ]
+    });
+  }
+
+  return { html: html, imprimir: imprimir, mostrar: mostrar, nombreMetodo: nombreMetodo, numero: numero };
+})();
