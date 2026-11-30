@@ -73,9 +73,11 @@ type puenteMovil struct {
 }
 
 func nuevoPuente(carpeta string, estatico fs.FS, alm *almacen) *puenteMovil {
-	return &puenteMovil{carpeta: carpeta, estatico: estatico, aviso: make(chan struct{}), ultimos: map[string]time.Time{},
+	p := &puenteMovil{carpeta: carpeta, estatico: estatico, aviso: make(chan struct{}), ultimos: map[string]time.Time{},
 		alm: alm, sesiones: map[string]*sesionMovil{}, pantallas: map[string]*pantallaCaja{},
 		avisoPant: make(chan struct{}), fallos: map[string]*fallosLogin{}}
+	p.cargarSesiones()
+	return p
 }
 
 func localPermitido(w http.ResponseWriter, r *http.Request) bool {
@@ -112,7 +114,11 @@ func (p *puenteMovil) registrar(mux *http.ServeMux) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		json.NewEncoder(w).Encode(map[string]any{"urls": urls, "token": token})
+		p.mu.Lock()
+		ultimo := p.ultimo
+		p.mu.Unlock()
+		// "ultimo": la ventana escucha desde aquí (no recibe escaneos viejos).
+		json.NewEncoder(w).Encode(map[string]any{"urls": urls, "token": token, "ultimo": ultimo})
 	})
 	mux.HandleFunc("/__movil/desactivar", func(w http.ResponseWriter, r *http.Request) {
 		if !localPermitido(w, r) {
@@ -175,8 +181,9 @@ func (p *puenteMovil) activar(nuevo bool) ([]string, string, error) {
 	p.token = p.tokenGuardado(nuevo)
 	if nuevo {
 		p.sesiones = map[string]*sesionMovil{} // con un código nuevo, los teléfonos vuelven a conectarse
+		p.cola = nil
+		p.guardarSesiones()
 	}
-	p.cola = nil // los escaneos anteriores a la activación no cuentan
 	if p.srv == nil {
 		cert, err := p.certificado()
 		if err != nil {

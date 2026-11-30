@@ -34,6 +34,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -58,6 +60,57 @@ type sesionMovil struct {
 	equipo    string
 	creada    time.Time
 	visto     time.Time
+	guardado  time.Time // última vez que se escribió "visto" en el archivo
+}
+
+// Las sesiones se guardan en movil-sesiones.json para que los teléfonos no tengan
+// que volver a entrar cuando se reinicia el programa o la computadora.
+type sesionArchivo struct {
+	ID        string    `json:"id"`
+	UsuarioID string    `json:"usuarioId"`
+	Rol       string    `json:"rol"`
+	Nombre    string    `json:"nombre"`
+	Equipo    string    `json:"equipo"`
+	Creada    time.Time `json:"creada"`
+	Visto     time.Time `json:"visto"`
+}
+
+func (p *puenteMovil) archivoSesiones() string {
+	return filepath.Join(p.carpeta, "movil-sesiones.json")
+}
+
+// guardarSesiones escribe las sesiones vigentes (atómico). Requiere p.mu.
+func (p *puenteMovil) guardarSesiones() {
+	var lista []sesionArchivo
+	for _, s := range p.sesiones {
+		if time.Since(s.visto) > sesionDuracion {
+			continue
+		}
+		lista = append(lista, sesionArchivo{s.id, s.usuarioID, s.rol, s.nombre, s.equipo, s.creada, s.visto})
+		s.guardado = time.Now()
+	}
+	b, _ := json.Marshal(lista)
+	tmp := p.archivoSesiones() + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err == nil {
+		os.Rename(tmp, p.archivoSesiones())
+	}
+}
+
+func (p *puenteMovil) cargarSesiones() {
+	b, err := os.ReadFile(p.archivoSesiones())
+	if err != nil {
+		return
+	}
+	var lista []sesionArchivo
+	if json.Unmarshal(b, &lista) != nil {
+		return
+	}
+	for _, s := range lista {
+		if s.ID != "" && time.Since(s.Visto) < sesionDuracion {
+			p.sesiones[s.ID] = &sesionMovil{id: s.ID, usuarioID: s.UsuarioID, rol: s.Rol, nombre: s.Nombre,
+				equipo: s.Equipo, creada: s.Creada, visto: s.Visto, guardado: time.Now()}
+		}
+	}
 }
 
 type pantallaCaja struct {
@@ -141,17 +194,24 @@ func (p *puenteMovil) validar(w http.ResponseWriter, r *http.Request, k, s strin
 	}
 	ses := p.sesiones[s]
 	if ses == nil || s == "" || time.Since(ses.visto) > sesionDuracion {
-		delete(p.sesiones, s)
+		if ses != nil {
+			delete(p.sesiones, s)
+			p.guardarSesiones()
+		}
 		jsonError(w, http.StatusUnauthorized, map[string]any{"error": "sesion"})
 		return nil, false
 	}
 	// El usuario puede haber sido desactivado o cambiado de rol en la computadora.
 	if u := p.alm.usuarioPorID(ses.usuarioID); u == nil || !u.activo() || u.Rol != ses.rol {
 		delete(p.sesiones, s)
+		p.guardarSesiones()
 		jsonError(w, http.StatusUnauthorized, map[string]any{"error": "sesion"})
 		return nil, false
 	}
 	ses.visto = time.Now()
+	if time.Since(ses.guardado) > 10*time.Minute {
+		p.guardarSesiones()
+	}
 	return ses, true
 }
 
@@ -182,7 +242,10 @@ func (p *puenteMovil) registrarSesiones(mux *http.ServeMux) {
 			return
 		}
 		p.mu.Lock()
-		delete(p.sesiones, d.S)
+		if _, ok := p.sesiones[d.S]; ok {
+			delete(p.sesiones, d.S)
+			p.guardarSesiones()
+		}
 		p.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -383,6 +446,7 @@ func (p *puenteMovil) login(w http.ResponseWriter, r *http.Request) {
 	}
 	ses := &sesionMovil{id: nuevoID(), usuarioID: u.ID, rol: u.Rol, nombre: u.Nombre, equipo: equipo, creada: time.Now(), visto: time.Now()}
 	p.sesiones[ses.id] = ses
+	p.guardarSesiones()
 	escribirJSON(w, map[string]any{"sesion": ses.id, "rol": u.Rol, "nombre": u.Nombre, "usuarioId": u.ID})
 }
 

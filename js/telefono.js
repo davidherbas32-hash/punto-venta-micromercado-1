@@ -198,7 +198,7 @@ var Telefono = (function () {
       urls = Array.isArray(d.urls) ? d.urls : [];
       activo = true;
       anunciar(); // Las demás ventanas de este usuario dejan de escuchar
-      desde = 0;  // El servidor vació la cola al activar: todo lo que llegue es nuevo
+      desde = typeof d.ultimo === 'number' ? d.ultimo : 0; // Solo lo que llegue desde ahora
       conectado = false;
       fallos = 0;
       escuchar(mia);
