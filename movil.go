@@ -23,7 +23,6 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -47,9 +46,12 @@ import (
 const puertoMovil = 8766
 
 type escaneo struct {
-	N        int     `json:"n"`
-	Codigo   string  `json:"codigo"`
-	Cantidad float64 `json:"cantidad"`
+	N         int     `json:"n"`
+	Tipo      string  `json:"tipo"` // "codigo" o "accion"
+	Codigo    string  `json:"codigo,omitempty"`
+	Cantidad  float64 `json:"cantidad,omitempty"`
+	Accion    string  `json:"accion,omitempty"`
+	UsuarioID string  `json:"usuarioId"`
 }
 
 type puenteMovil struct {
@@ -62,10 +64,18 @@ type puenteMovil struct {
 	aviso    chan struct{} // se cierra cuando llega un escaneo nuevo
 	srv      *http.Server
 	ultimos  map[string]time.Time // límite de envíos por IP
+
+	alm       *almacen                 // para validar usuario y contraseña
+	sesiones  map[string]*sesionMovil  // sesión del teléfono -> usuario
+	pantallas map[string]*pantallaCaja // usuarioId -> lo que muestra su ventana
+	avisoPant chan struct{}            // se cierra cuando cambia alguna pantalla
+	fallos    map[string]*fallosLogin  // por usuario y por IP
 }
 
-func nuevoPuente(carpeta string, estatico fs.FS) *puenteMovil {
-	return &puenteMovil{carpeta: carpeta, estatico: estatico, aviso: make(chan struct{}), ultimos: map[string]time.Time{}}
+func nuevoPuente(carpeta string, estatico fs.FS, alm *almacen) *puenteMovil {
+	return &puenteMovil{carpeta: carpeta, estatico: estatico, aviso: make(chan struct{}), ultimos: map[string]time.Time{},
+		alm: alm, sesiones: map[string]*sesionMovil{}, pantallas: map[string]*pantallaCaja{},
+		avisoPant: make(chan struct{}), fallos: map[string]*fallosLogin{}}
 }
 
 func localPermitido(w http.ResponseWriter, r *http.Request) bool {
@@ -81,6 +91,7 @@ func localPermitido(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (p *puenteMovil) registrar(mux *http.ServeMux) {
+	p.registrarPantallaLocal(mux)
 	mux.HandleFunc("/__movil/activar", func(w http.ResponseWriter, r *http.Request) {
 		if !localPermitido(w, r) {
 			return
@@ -119,26 +130,28 @@ func (p *puenteMovil) registrar(mux *http.ServeMux) {
 			return
 		}
 		desde, _ := strconv.Atoi(r.URL.Query().Get("desde"))
+		usuario := r.URL.Query().Get("usuario")
 		limite := time.NewTimer(25 * time.Second)
 		defer limite.Stop()
 		for {
 			p.mu.Lock()
 			var nuevos []escaneo
 			for _, e := range p.cola {
-				if e.N > desde {
+				if e.N > desde && e.UsuarioID == usuario {
 					nuevos = append(nuevos, e)
 				}
 			}
 			ultimo, aviso := p.ultimo, p.aviso
+			tel := p.telefonosDe(usuario)
 			p.mu.Unlock()
 			if len(nuevos) > 0 {
-				p.responder(w, ultimo, nuevos)
+				p.responder(w, ultimo, nuevos, tel)
 				return
 			}
 			select {
 			case <-aviso:
 			case <-limite.C:
-				p.responder(w, ultimo, []escaneo{})
+				p.responder(w, ultimo, []escaneo{}, tel)
 				return
 			case <-r.Context().Done():
 				return
@@ -147,16 +160,22 @@ func (p *puenteMovil) registrar(mux *http.ServeMux) {
 	})
 }
 
-func (p *puenteMovil) responder(w http.ResponseWriter, ultimo int, es []escaneo) {
+func (p *puenteMovil) responder(w http.ResponseWriter, ultimo int, es []escaneo, telefonos []string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	json.NewEncoder(w).Encode(map[string]any{"ultimo": ultimo, "escaneos": es})
+	if telefonos == nil {
+		telefonos = []string{}
+	}
+	json.NewEncoder(w).Encode(map[string]any{"ultimo": ultimo, "escaneos": es, "telefonos": telefonos})
 }
 
 func (p *puenteMovil) activar(nuevo bool) ([]string, string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.token = p.tokenGuardado(nuevo)
+	if nuevo {
+		p.sesiones = map[string]*sesionMovil{} // con un código nuevo, los teléfonos vuelven a conectarse
+	}
 	p.cola = nil // los escaneos anteriores a la activación no cuentan
 	if p.srv == nil {
 		cert, err := p.certificado()
@@ -169,6 +188,7 @@ func (p *puenteMovil) activar(nuevo bool) ([]string, string, error) {
 		}
 		mux := http.NewServeMux()
 		mux.HandleFunc("/__movil/escaneo", p.recibir)
+		p.registrarSesiones(mux)
 		estaticos := http.FileServer(http.FS(p.estatico))
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 			ruta := r.URL.Path
@@ -228,6 +248,7 @@ func (p *puenteMovil) recibir(w http.ResponseWriter, r *http.Request) {
 	}
 	var d struct {
 		K        string  `json:"k"`
+		S        string  `json:"s"`
 		Codigo   string  `json:"codigo"`
 		Cantidad float64 `json:"cantidad"`
 	}
@@ -235,16 +256,10 @@ func (p *puenteMovil) recibir(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "datos no válidos", http.StatusBadRequest)
 		return
 	}
-	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.token == "" || subtle.ConstantTimeCompare([]byte(d.K), []byte(p.token)) != 1 {
-		// Frenar intentos de adivinar el código.
-		if t, ok := p.ultimos[ip]; ok && time.Since(t) < time.Second {
-			time.Sleep(time.Second)
-		}
-		p.ultimos[ip] = time.Now()
-		http.Error(w, "token no válido", http.StatusUnauthorized)
+	ses, ok := p.validar(w, r, d.K, d.S)
+	if !ok {
 		return
 	}
 	codigo := strings.TrimSpace(d.Codigo)
@@ -255,14 +270,20 @@ func (p *puenteMovil) recibir(w http.ResponseWriter, r *http.Request) {
 	if d.Cantidad <= 0 || d.Cantidad > 10000 {
 		d.Cantidad = 1
 	}
+	p.encolar(escaneo{Tipo: "codigo", Codigo: codigo, Cantidad: d.Cantidad, UsuarioID: ses.usuarioID})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// encolar agrega un elemento a la cola y despierta a las ventanas que esperan. Requiere p.mu.
+func (p *puenteMovil) encolar(e escaneo) {
 	p.ultimo++
-	p.cola = append(p.cola, escaneo{N: p.ultimo, Codigo: codigo, Cantidad: d.Cantidad})
+	e.N = p.ultimo
+	p.cola = append(p.cola, e)
 	if len(p.cola) > 500 {
 		p.cola = p.cola[len(p.cola)-500:]
 	}
 	close(p.aviso)
 	p.aviso = make(chan struct{})
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // tokenGuardado devuelve el código de conexión guardado, o crea uno nuevo si no hay

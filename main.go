@@ -70,7 +70,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.Handle("/__datos", alm)
-	puente := nuevoPuente(carpeta, sub)
+	puente := nuevoPuente(carpeta, sub, alm)
 	puente.registrar(mux)
 	defer puente.desactivar()
 	mux.HandleFunc("/__latido", func(w http.ResponseWriter, r *http.Request) {
