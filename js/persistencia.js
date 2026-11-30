@@ -27,7 +27,8 @@
      El servidor responde 204 recién cuando el cambio está escrito en disco. Si falla, se
      reintenta con espera creciente (1 s, 2 s, 5 s y luego cada 10 s) hasta lograrlo; nunca se
      descartan cambios pendientes. Nunca hay dos PUT normales a la vez.
-     Si el servidor responde 409 (rechaza una revisión más vieja que la suya) se deja de enviar.
+     Si el servidor responde 409 (ya tiene una revisión más nueva, p. ej. guardada por otra ventana)
+     esta ventana se pone al día con los datos del servidor en vez de pisarlos (ver ponerseAlDia).
    - Al cerrar u ocultar la ventana (pagehide / beforeunload / visibilitychange) se envían
      los cambios pendientes con fetch(..., { method: 'PUT', keepalive: true }).
      El servidor también acepta POST con el mismo cuerpo y cabeceras.
@@ -129,7 +130,7 @@ var Persistencia = (function () {
         else pintar('guardado');
         return;
       }
-      if (status === 409) { pintar('conflicto'); aviso('La base de datos rechazó la revisión ' + rev + ' (tiene una más nueva).'); return; }
+      if (status === 409) { ponerseAlDia(rev); return; }
       fallos++;
       aviso(msg + ' Se reintentará.', err);
       pintar('error');
@@ -157,6 +158,35 @@ var Persistencia = (function () {
     if (urgente) { enviar(); return; }
     clearTimeout(temporizador);
     temporizador = setTimeout(enviar, ESPERA_MS);
+  }
+
+  /**
+   * El servidor rechazó el envío (409) porque ya tiene una revisión más nueva: normalmente otra
+   * ventana del programa guardó mientras esta tenía datos viejos en memoria. En vez de pisar los
+   * datos nuevos, esta ventana se pone al día con los del servidor y sigue funcionando.
+   */
+  function ponerseAlDia(revRechazada) {
+    aviso('La base de datos tiene datos más nuevos que esta ventana (rev ' + revRechazada + '); se actualiza.');
+    leerServidor(10000).then(function (res) {
+      if (res.vacio) { revConfirmada = -1; enviar(); return; }
+      if (res.rev >= revActual()) {
+        localStorage.setItem(DB.CLAVE, JSON.stringify(res.datos));
+        revConfirmada = res.rev;
+        // Mismo aviso que cuando otra ventana cambia los datos: recarga el estado y la pantalla
+        try { window.dispatchEvent(new StorageEvent('storage', { key: DB.CLAVE })); } catch (e) { DB.cargar(); }
+        if (window.U && U.toast) U.toast('Se actualizaron los datos con los cambios de otra ventana.', 'info');
+        pintar('guardado');
+      } else {
+        // Esta ventana ya tiene algo más nuevo (llegó por otra ventana): se vuelve a enviar
+        revConfirmada = res.rev;
+        enviar();
+      }
+    }).catch(function (e) {
+      fallos++;
+      aviso('No se pudo leer la base de datos tras un rechazo.', e);
+      pintar('error');
+      programarReintento(function () { ponerseAlDia(revRechazada); });
+    });
   }
 
   /** Envía ya los cambios pendientes al cerrar u ocultar la ventana (keepalive, sin esperar). */

@@ -6,6 +6,9 @@ package main
 //   GET  /__datos  -> 200 con el JSON completo, o 204 si aún no hay nada guardado.
 //   PUT  /__datos  -> guarda el JSON completo (también se acepta POST) y responde
 //                     204 solo DESPUÉS de que los datos están escritos en el disco.
+//                     409 si trae una revisión (datos.rev) más vieja que la guardada, o la
+//                     misma revisión con otro contenido: así una ventana con datos viejos
+//                     nunca pisa lo que guardó otra.
 // Todas las peticiones deben llevar la cabecera "X-PuntoVenta: 1" y el Host
 // 127.0.0.1:8765; así otras páginas web no pueden leer ni escribir los datos.
 //
@@ -23,7 +26,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,7 +57,11 @@ type almacen struct {
 	cache   map[string]map[string]string // tabla -> id -> json
 	orden   map[string]map[string]int    // tabla -> id -> orden
 	ultCopy string
+	rev     int64  // datos.rev guardado
+	huella  string // sha256 del objeto "datos" guardado con esa revisión
 }
+
+var errConflicto = errors.New("revisión más vieja que la guardada")
 
 func abrirAlmacen(carpeta string) (*almacen, error) {
 	a := &almacen{
@@ -69,6 +78,10 @@ func abrirAlmacen(carpeta string) (*almacen, error) {
 	}
 	if err := a.cargarCache(); err != nil {
 		return nil, err
+	}
+	var rv string
+	if a.db.QueryRow(`SELECT valor FROM meta WHERE clave='datos.rev'`).Scan(&rv) == nil {
+		a.rev, _ = strconv.ParseInt(strings.TrimSpace(rv), 10, 64)
 	}
 	a.migrarJSON(filepath.Join(carpeta, "datos.json"))
 	return a, nil
@@ -216,6 +229,10 @@ func (a *almacen) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := a.guardar(b); err != nil {
+			if errors.Is(err, errConflicto) {
+				http.Error(w, "la base de datos tiene una revisión más nueva", http.StatusConflict)
+				return
+			}
 			log.Println("Error guardando datos:", err)
 			http.Error(w, "error", http.StatusInternalServerError)
 			return
@@ -258,8 +275,14 @@ func (a *almacen) guardar(b []byte) error {
 		}
 	}
 
+	rev, huella := revYHuella(raiz)
+
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if rev < a.rev || (rev == a.rev && a.huella != "" && huella != a.huella) {
+		log.Printf("Rechazado un guardado con revisión %d (guardada: %d)", rev, a.rev)
+		return errConflicto
+	}
 	tx, err := a.db.Begin()
 	if err != nil {
 		return err
@@ -324,8 +347,25 @@ func (a *almacen) guardar(b []byte) error {
 		return err
 	}
 	a.cache, a.orden = nuevaCache, nuevoOrden
+	a.rev, a.huella = rev, huella
 	a.copiaHoraria()
 	return nil
+}
+
+// revYHuella devuelve datos.rev (o rev de la raíz; 0 si no hay) y la huella del objeto datos.
+func revYHuella(raiz map[string]json.RawMessage) (int64, string) {
+	var rev int64
+	d := raiz["datos"]
+	var datos struct {
+		Rev json.Number `json:"rev"`
+	}
+	if json.Unmarshal(d, &datos) == nil && datos.Rev != "" {
+		rev, _ = datos.Rev.Int64()
+	} else if r, ok := raiz["rev"]; ok {
+		json.Unmarshal(r, &rev)
+	}
+	h := sha256.Sum256(d)
+	return rev, hex.EncodeToString(h[:])
 }
 
 func idDe(reg json.RawMessage, i int) string {
