@@ -26,7 +26,7 @@ import (
 	"time"
 )
 
-//go:embed index.html css js
+//go:embed index.html movil.html css js
 var archivos embed.FS
 
 const direccion = "127.0.0.1:8765"
