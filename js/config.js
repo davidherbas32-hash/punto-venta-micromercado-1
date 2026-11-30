@@ -10,7 +10,9 @@ var Config = (function () {
     CAMPOS.forEach(function (k) { f.elements[k].value = c[k] || ''; });
     var d = DB.data;
     U.$('#config-info').textContent = 'Datos guardados: ' + d.productos.length + ' productos, ' +
-      d.ventas.length + ' ventas, ' + d.cajas.length + ' turnos de caja, ' + d.usuarios.length + ' usuarios.';
+      d.categorias.length + ' categorías, ' + d.ventas.length + ' ventas, ' + d.cajas.length + ' turnos de caja, ' +
+      d.clientes.length + ' clientes, ' + d.empleados.length + ' empleados, ' + d.usuarios.length + ' usuarios.' +
+      (Persistencia.activo() ? ' Copia automática en archivo: activa.' : '');
   }
 
   function iniciar() {
@@ -60,7 +62,8 @@ var Config = (function () {
     U.$('#config-reiniciar').addEventListener('click', function () {
       U.modal({
         titulo: 'Reiniciar datos',
-        html: '<form autocomplete="off"><p>Se eliminarán <strong>todos</strong> los productos, ventas, cajas y la configuración ' +
+        html: '<form autocomplete="off"><p>Se eliminarán <strong>todos</strong> los productos, categorías, ventas, cajas, clientes, ' +
+          'empleados, movimientos, conteos y la configuración ' +
           'guardados en este navegador. Las cuentas de usuario se conservan. Se recomienda exportar un respaldo antes.</p>' +
           '<label class="check"><input type="checkbox" name="ejemplos" checked> Cargar productos de ejemplo</label>' +
           '<label>Escriba <strong>BORRAR</strong> para confirmar <input type="text" name="confirmacion" autocomplete="off"></label>' +

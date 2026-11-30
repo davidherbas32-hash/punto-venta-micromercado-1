@@ -1,11 +1,19 @@
-/* Persistencia en localStorage y operaciones sobre los datos. */
+/* Persistencia en localStorage y operaciones sobre los datos.
+   Todas las operaciones que modifican datos verifican aquí el rol del usuario
+   (Auth.exigirAdmin / exigirCajero / exigirSesion), no solo en la interfaz. */
 'use strict';
 
 var DB = (function () {
   var CLAVE = 'pos_micromercado_v1';
-  var VERSION = 2;
+  var VERSION = 3;
   var USUARIO_INICIAL = 'admin';
   var CLAVE_INICIAL = 'admin123';
+  var MAX_INTENTOS = 5;            // Intentos fallidos antes de bloquear la cuenta
+  var BLOQUEO_MS = 5 * 60 * 1000;  // Duración del bloqueo (5 minutos)
+  var CONSUMIDOR_FINAL = 'Consumidor Final';
+  var METODOS = ['efectivo', 'qr', 'tarjeta', 'credito'];
+  var ESTADOS_ASISTENCIA = ['presente', 'falta', 'permiso', 'tardanza'];
+  var CATEGORIAS_CLIENTE = ['regular', 'frecuente', 'mayorista'];
 
   function configInicial() {
     return {
@@ -23,9 +31,16 @@ var DB = (function () {
       version: VERSION,
       config: configInicial(),
       productos: [],
+      categorias: [],   // [{id, nombre, descripcion, activo}]
       ventas: [],
       cajas: [],
-      ingresos: [],
+      ingresos: [],     // Ingresos de mercadería (historial de entradas de stock)
+      movimientos: [],  // Otros ingresos/egresos de caja
+      clientes: [],
+      abonos: [],       // Pagos de clientes que reducen su crédito usado
+      empleados: [],
+      asistencias: [],  // [{empleadoId, fecha: 'AAAA-MM-DD', estado}] única por empleado y día
+      auditorias: [],   // Conteos físicos de inventario
       usuarios: [],
       secuencia: { venta: 0 },
       sembrado: false
@@ -51,15 +66,31 @@ var DB = (function () {
     ['7771234000165', 'Detergente en polvo 1 kg', 'Limpieza', 13, 16.5, 2, 4]
   ];
 
+  function ahora() { return new Date().toISOString(); }
+  function txt(v) { return String(v === null || v === undefined ? '' : v).trim(); }
+  function mismo(a, b) { return txt(a).toLowerCase() === txt(b).toLowerCase(); }
+  function buscar(lista, id) { return lista.find(function (x) { return x.id === id; }) || null; }
+  function fechaValida(f) { return /^\d{4}-\d{2}-\d{2}$/.test(String(f || '')); }
+
   var api = {
     data: vacio(),
+    CONSUMIDOR_FINAL: CONSUMIDOR_FINAL,
+    METODOS: METODOS,
+    ESTADOS_ASISTENCIA: ESTADOS_ASISTENCIA,
+    CATEGORIAS_CLIENTE: CATEGORIAS_CLIENTE,
+    MAX_INTENTOS: MAX_INTENTOS,
 
     cargar: function () {
       var crudo = null;
+      var migrado = false;
       try { crudo = localStorage.getItem(CLAVE); } catch (e) { crudo = null; }
       if (crudo) {
         try {
-          api.data = normalizar(JSON.parse(crudo));
+          var leido = JSON.parse(crudo);
+          var nCat = Array.isArray(leido.categorias) ? leido.categorias.length : -1;
+          api.data = normalizar(leido);
+          // Datos de una versión anterior (o categorías nuevas detectadas): se guardan ya migrados
+          migrado = leido.version !== VERSION || api.data.categorias.length !== nCat;
         } catch (e) {
           console.warn('Datos corruptos en localStorage, se reinician.', e);
           api.data = vacio();
@@ -67,27 +98,38 @@ var DB = (function () {
       } else {
         api.data = vacio();
       }
-      var cambio = asegurarAdmin(api.data);
+      var cambio = asegurarAdmin(api.data) || migrado;
       if (!api.data.sembrado) {
         sembrar();
         api.data.sembrado = true;
         cambio = true;
       }
+      if (sincronizarCategorias(api.data)) cambio = true;
       if (cambio) api.guardar();
     },
 
     guardar: function () {
+      marcarAcceso();
       try {
         localStorage.setItem(CLAVE, JSON.stringify(api.data));
       } catch (e) {
         U.toast('No se pudo guardar en el navegador: ' + e.message, 'error');
+        return;
       }
+      // Copia en archivo cuando corre dentro del lanzador de escritorio (ver js/persistencia.js)
+      if (window.Persistencia) Persistencia.cambio();
     },
 
-    /* ---------- Productos ---------- */
-    producto: function (id) {
-      return api.data.productos.find(function (p) { return p.id === id; }) || null;
+    /** Estado completo en el mismo formato que el respaldo JSON (también se guarda en archivo). */
+    estadoCompleto: function () {
+      return JSON.stringify({ app: 'pos-micromercado', exportado: ahora(), datos: api.data });
     },
+
+    /** Clave de localStorage donde se guardan los datos. */
+    CLAVE: CLAVE,
+
+    /* ---------- Productos ---------- */
+    producto: function (id) { return buscar(api.data.productos, id); },
 
     porCodigo: function (codigo) {
       codigo = String(codigo || '').trim();
@@ -97,7 +139,7 @@ var DB = (function () {
 
     guardarProducto: function (p) {
       Auth.exigirAdmin();
-      var codigo = String(p.codigo || '').trim();
+      var codigo = txt(p.codigo);
       if (codigo) {
         var dup = api.data.productos.find(function (x) { return x.codigo === codigo && x.id !== p.id; });
         if (dup) throw new Error('El código de barras ya está asignado a "' + dup.nombre + '".');
@@ -105,8 +147,9 @@ var DB = (function () {
       var limpio = {
         id: p.id || U.uid(),
         codigo: codigo,
-        nombre: String(p.nombre || '').trim(),
-        categoria: String(p.categoria || '').trim() || 'General',
+        nombre: txt(p.nombre),
+        categoria: txt(p.categoria) || 'General',
+        ubicacion: txt(p.ubicacion),
         precioCompra: U.r2(U.num(p.precioCompra)),
         precioVenta: U.r2(U.num(p.precioVenta)),
         stock: U.r3(U.num(p.stock)),
@@ -115,12 +158,14 @@ var DB = (function () {
       if (!limpio.nombre) throw new Error('El nombre es obligatorio.');
       if (limpio.precioVenta <= 0) throw new Error('El precio de venta debe ser mayor a 0.');
       if (limpio.precioCompra < 0 || limpio.stockMinimo < 0) throw new Error('Los valores no pueden ser negativos.');
+      // La categoría se elige de la lista; si no existe (p. ej. datos antiguos) se crea.
+      limpio.categoria = asegurarCategoria(api.data, limpio.categoria).nombre;
       var i = api.data.productos.findIndex(function (x) { return x.id === limpio.id; });
       if (i >= 0) {
         limpio.creado = api.data.productos[i].creado;
         api.data.productos[i] = limpio;
       } else {
-        limpio.creado = new Date().toISOString();
+        limpio.creado = ahora();
         api.data.productos.push(limpio);
       }
       api.guardar();
@@ -133,8 +178,9 @@ var DB = (function () {
       api.guardar();
     },
 
+    /** Ingreso de mercadería: suma stock y deja registro (fecha, cantidad, costo, monto, usuario, notas). */
     ingresarStock: function (id, cantidad, costo, nota) {
-      Auth.exigirAdmin();
+      var u = Auth.exigirAdmin();
       var p = api.producto(id);
       if (!p) throw new Error('Producto no encontrado.');
       cantidad = U.r3(U.num(cantidad));
@@ -144,13 +190,15 @@ var DB = (function () {
         p.precioCompra = U.r2(U.num(costo));
       }
       api.data.ingresos.push({
-        id: U.uid(), productoId: id, nombre: p.nombre, cantidad: cantidad,
-        costo: p.precioCompra, nota: String(nota || ''), fecha: new Date().toISOString()
+        id: U.uid(), productoId: id, codigo: p.codigo, nombre: p.nombre, cantidad: cantidad,
+        costo: p.precioCompra, monto: U.mul(p.precioCompra, cantidad), nota: txt(nota),
+        fecha: ahora(), usuarioId: u.id, usuarioNombre: u.nombre
       });
       api.guardar();
       return p;
     },
 
+    /** Nombres de categoría usados por productos (para filtros). */
     categorias: function () {
       var set = {};
       api.data.productos.forEach(function (p) { if (p.categoria) set[p.categoria] = true; });
@@ -160,6 +208,52 @@ var DB = (function () {
     stockBajo: function () {
       return api.data.productos.filter(function (p) { return p.stock <= p.stockMinimo; })
         .sort(function (a, b) { return a.stock - b.stock; });
+    },
+
+    /* ---------- Categorías ---------- */
+    listaCategorias: function () {
+      return api.data.categorias.slice().sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); });
+    },
+
+    categoria: function (id) { return buscar(api.data.categorias, id); },
+
+    productosEnCategoria: function (nombre) {
+      return api.data.productos.filter(function (p) { return p.categoria === nombre; }).length;
+    },
+
+    guardarCategoria: function (c) {
+      Auth.exigirAdmin();
+      var existente = c.id ? api.categoria(c.id) : null;
+      if (c.id && !existente) throw new Error('Categoría no encontrada.');
+      var nombre = txt(c.nombre);
+      if (!nombre) throw new Error('El nombre de la categoría es obligatorio.');
+      if (nombre.length > 40) throw new Error('El nombre de la categoría es demasiado largo (máximo 40).');
+      var dup = api.data.categorias.find(function (x) { return mismo(x.nombre, nombre) && (!existente || x.id !== existente.id); });
+      if (dup) throw new Error('Ya existe la categoría "' + dup.nombre + '".');
+      var limpio = { nombre: nombre, descripcion: txt(c.descripcion), activo: c.activo === undefined ? true : !!c.activo };
+      if (existente) {
+        var anterior = existente.nombre;
+        Object.assign(existente, limpio);
+        if (anterior !== nombre) {
+          api.data.productos.forEach(function (p) { if (p.categoria === anterior) p.categoria = nombre; });
+        }
+        api.guardar();
+        return existente;
+      }
+      var nueva = Object.assign({ id: U.uid(), creado: ahora() }, limpio);
+      api.data.categorias.push(nueva);
+      api.guardar();
+      return nueva;
+    },
+
+    eliminarCategoria: function (id) {
+      Auth.exigirAdmin();
+      var c = api.categoria(id);
+      if (!c) throw new Error('Categoría no encontrada.');
+      var n = api.productosEnCategoria(c.nombre);
+      if (n) throw new Error('La categoría tiene ' + n + ' producto(s). Cámbielos de categoría o desactívela.');
+      api.data.categorias = api.data.categorias.filter(function (x) { return x.id !== id; });
+      api.guardar();
     },
 
     /* ---------- Caja (cada usuario tiene su propia caja) ---------- */
@@ -177,9 +271,7 @@ var DB = (function () {
       return api.data.cajas.filter(function (c) { return c.estado === 'abierta'; });
     },
 
-    caja: function (id) {
-      return api.data.cajas.find(function (c) { return c.id === id; }) || null;
-    },
+    caja: function (id) { return buscar(api.data.cajas, id); },
 
     abrirCaja: function (montoInicial, nota) {
       var u = Auth.exigirCajero();
@@ -187,8 +279,8 @@ var DB = (function () {
       var monto = U.r2(U.num(montoInicial));
       if (monto < 0) throw new Error('El monto inicial no puede ser negativo.');
       var c = {
-        id: U.uid(), estado: 'abierta', apertura: new Date().toISOString(),
-        montoInicial: monto, nota: String(nota || ''),
+        id: U.uid(), estado: 'abierta', apertura: ahora(),
+        montoInicial: monto, nota: txt(nota),
         usuarioId: u.id, usuarioNombre: u.nombre
       };
       api.data.cajas.push(c);
@@ -196,30 +288,45 @@ var DB = (function () {
       return c;
     },
 
-    /** Resumen de las ventas válidas asociadas a una caja. */
+    /** Resumen del turno: ventas válidas, totales por método, movimientos, efectivo esperado y productos vendidos. */
     resumenCaja: function (caja) {
-      var ventas = api.data.ventas.filter(function (v) { return v.cajaId === caja.id && !v.anulada; });
-      var metodos = { efectivo: 0, qr: 0, tarjeta: 0 };
+      var todas = api.data.ventas.filter(function (v) { return v.cajaId === caja.id; });
+      var ventas = todas.filter(function (v) { return !v.anulada; });
+      var metodos = { efectivo: 0, qr: 0, tarjeta: 0, credito: 0 };
       ventas.forEach(function (v) { metodos[v.metodo] = U.sum([metodos[v.metodo] || 0, v.total]); });
       var total = U.sum(ventas.map(function (v) { return v.total; }));
-      var esperado = U.sum([caja.montoInicial, metodos.efectivo]);
-      return { cantidad: ventas.length, metodos: metodos, total: total, esperado: esperado };
+      var movs = api.data.movimientos.filter(function (m) { return m.cajaId === caja.id && m.metodo === 'efectivo'; });
+      var movIngresos = U.sum(movs.filter(function (m) { return m.tipo === 'ingreso'; }).map(function (m) { return m.monto; }));
+      var movEgresos = U.sum(movs.filter(function (m) { return m.tipo === 'egreso'; }).map(function (m) { return m.monto; }));
+      var esperado = U.sub(U.sum([caja.montoInicial, metodos.efectivo, movIngresos]), movEgresos);
+      return {
+        cantidad: ventas.length, anuladas: todas.length - ventas.length, metodos: metodos, total: total,
+        movIngresos: movIngresos, movEgresos: movEgresos, esperado: esperado,
+        productos: agruparProductos(ventas)
+      };
     },
 
-    /** Cierra una caja. La cajera solo puede cerrar la suya; el administrador puede cerrar cualquiera (p. ej. si quedó abierta). */
-    cerrarCaja: function (cajaId, contado, nota) {
+    /**
+     * Cierra una caja (cierre de turno). La cajera solo puede cerrar la suya y debe volver a
+     * escribir su contraseña; el administrador puede cerrar cualquiera (p. ej. si quedó abierta).
+     */
+    cerrarCaja: function (cajaId, contado, nota, clave) {
       var u = Auth.exigirSesion();
       var c = api.caja(cajaId);
       if (!c || c.estado !== 'abierta') throw new Error('No hay caja abierta.');
       if (c.usuarioId !== u.id && u.rol !== 'admin') throw new Error('Solo puede cerrar su propia caja.');
+      if (c.usuarioId === u.id && !Auth.claveCorrecta(u, clave)) {
+        throw new Error('Contraseña incorrecta. Para cerrar su turno escriba su contraseña.');
+      }
+      if (txt(contado) === '') throw new Error('Ingrese el efectivo contado.');
       var r = api.resumenCaja(c);
       c.estado = 'cerrada';
-      c.cierre = new Date().toISOString();
+      c.cierre = ahora();
       c.contado = U.r2(U.num(contado));
       c.esperado = r.esperado;
       c.diferencia = U.sub(c.contado, r.esperado);
       c.resumen = r;
-      c.notaCierre = String(nota || '');
+      c.notaCierre = txt(nota);
       c.cerradoPorId = u.id;
       c.cerradoPorNombre = u.nombre;
       api.guardar();
@@ -227,9 +334,13 @@ var DB = (function () {
     },
 
     /* ---------- Ventas ---------- */
+    /** Número que tendrá la próxima factura. */
+    proximoNumero: function () { return (api.data.secuencia.venta || 0) + 1; },
+
     /**
      * Registra una venta. items: [{productoId, cantidad}]
-     * pago: {metodo, recibido, descuento}
+     * pago: {metodo, recibido, descuento, clienteId}
+     * Crédito: solo a un cliente registrado y activo, sin superar su límite (aumenta su crédito usado).
      */
     registrarVenta: function (items, pago) {
       var u = Auth.exigirCajero();
@@ -251,27 +362,44 @@ var DB = (function () {
       var descuento = U.r2(U.num(pago.descuento));
       if (descuento < 0 || descuento > subtotal) throw new Error('El descuento no es válido.');
       var total = U.sub(subtotal, descuento);
-      var metodo = ['efectivo', 'qr', 'tarjeta'].indexOf(pago.metodo) >= 0 ? pago.metodo : 'efectivo';
-      var recibido = metodo === 'efectivo' ? U.r2(U.num(pago.recibido)) : total;
+      var metodo = METODOS.indexOf(pago.metodo) >= 0 ? pago.metodo : 'efectivo';
+      var cliente = null;
+      if (pago.clienteId) {
+        cliente = api.cliente(pago.clienteId);
+        if (!cliente) throw new Error('El cliente seleccionado no existe.');
+        if (!cliente.activo) throw new Error('El cliente "' + nombreCliente(cliente) + '" está inactivo.');
+      }
+      if (metodo === 'credito') {
+        if (!cliente) throw new Error('Para vender a crédito seleccione un cliente registrado.');
+        var disponible = U.sub(cliente.limiteCredito, cliente.creditoUsado);
+        if (total > disponible) {
+          throw new Error('Crédito insuficiente para ' + nombreCliente(cliente) + ': disponible ' + U.fmt(Math.max(disponible, 0)) + '.');
+        }
+      }
+      var recibido = metodo === 'efectivo' ? U.r2(U.num(pago.recibido)) : metodo === 'credito' ? 0 : total;
       if (metodo === 'efectivo' && recibido < total) throw new Error('El monto recibido es menor al total.');
 
       lineas.forEach(function (l) {
         var p = api.producto(l.productoId);
         p.stock = U.r3(p.stock - l.cantidad);
       });
+      if (metodo === 'credito') cliente.creditoUsado = U.sum([cliente.creditoUsado, total]);
       api.data.secuencia.venta = (api.data.secuencia.venta || 0) + 1;
       var venta = {
         id: U.uid(),
-        numero: api.data.secuencia.venta,
-        fecha: new Date().toISOString(),
+        numero: api.data.secuencia.venta,   // Número de factura correlativo
+        fecha: ahora(),
         items: lineas,
         subtotal: subtotal,
         descuento: descuento,
         total: total,
         metodo: metodo,
         recibido: recibido,
-        cambio: U.sub(recibido, total),
-        cajaId: caja ? caja.id : null,
+        cambio: metodo === 'efectivo' ? U.sub(recibido, total) : 0,
+        clienteId: cliente ? cliente.id : null,
+        clienteNombre: cliente ? nombreCliente(cliente) : CONSUMIDOR_FINAL,
+        clienteDocumento: cliente ? cliente.documento : '',
+        cajaId: caja.id,
         usuarioId: u.id,
         usuarioNombre: u.nombre,
         anulada: false
@@ -281,36 +409,329 @@ var DB = (function () {
       return venta;
     },
 
-    venta: function (id) {
-      return api.data.ventas.find(function (v) { return v.id === id; }) || null;
-    },
+    venta: function (id) { return buscar(api.data.ventas, id); },
 
+    /** Anula una venta (solo administrador, con motivo obligatorio). Devuelve el stock y, si fue a crédito, el saldo del cliente. */
     anularVenta: function (id, motivo) {
       var admin = Auth.exigirAdmin();
       var v = api.venta(id);
       if (!v) throw new Error('Venta no encontrada.');
       if (v.anulada) throw new Error('La venta ya está anulada.');
+      motivo = txt(motivo);
+      if (motivo.length < 3) throw new Error('Indique el motivo de la anulación.');
       if (v.cajaId) {
-        var c = api.data.cajas.find(function (x) { return x.id === v.cajaId; });
+        var c = api.caja(v.cajaId);
         if (c && c.estado === 'cerrada') throw new Error('No se puede anular: la caja de esta venta ya fue cerrada.');
       }
       v.items.forEach(function (l) {
         var p = api.producto(l.productoId);
         if (p) p.stock = U.r3(p.stock + l.cantidad);
       });
+      if (v.metodo === 'credito' && v.clienteId) {
+        var cl = api.cliente(v.clienteId);
+        if (cl) cl.creditoUsado = Math.max(0, U.sub(cl.creditoUsado, v.total));
+      }
       v.anulada = true;
-      v.fechaAnulacion = new Date().toISOString();
-      v.motivoAnulacion = String(motivo || '');
+      v.fechaAnulacion = ahora();
+      v.motivoAnulacion = motivo;
       v.anuladaPorId = admin.id;
       v.anuladaPorNombre = admin.nombre;
       api.guardar();
       return v;
     },
 
-    /* ---------- Usuarios ---------- */
-    usuario: function (id) {
-      return api.data.usuarios.find(function (u) { return u.id === id; }) || null;
+    /* ---------- Clientes y crédito ---------- */
+    cliente: function (id) { return id ? buscar(api.data.clientes, id) : null; },
+
+    clientesActivos: function () {
+      return api.data.clientes.filter(function (c) { return c.activo; })
+        .sort(function (a, b) { return nombreCliente(a).localeCompare(nombreCliente(b), 'es'); });
     },
+
+    nombreCliente: function (c) { return c ? nombreCliente(c) : CONSUMIDOR_FINAL; },
+
+    creditoDisponible: function (c) { return c ? Math.max(0, U.sub(c.limiteCredito, c.creditoUsado)) : 0; },
+
+    guardarCliente: function (c) {
+      Auth.exigirAdmin();
+      var existente = c.id ? api.cliente(c.id) : null;
+      if (c.id && !existente) throw new Error('Cliente no encontrado.');
+      var limpio = {
+        nombre: txt(c.nombre), apellido: txt(c.apellido), documento: txt(c.documento),
+        telefono: txt(c.telefono),
+        limiteCredito: U.r2(U.num(c.limiteCredito)),
+        categoria: CATEGORIAS_CLIENTE.indexOf(c.categoria) >= 0 ? c.categoria : 'regular',
+        activo: c.activo === undefined ? (existente ? existente.activo : true) : !!c.activo
+      };
+      if (!limpio.nombre) throw new Error('El nombre del cliente es obligatorio.');
+      if (!limpio.documento) throw new Error('La cédula o NIT es obligatoria.');
+      if (limpio.limiteCredito < 0) throw new Error('El límite de crédito no puede ser negativo.');
+      var dup = api.data.clientes.find(function (x) { return mismo(x.documento, limpio.documento) && (!existente || x.id !== existente.id); });
+      if (dup) throw new Error('La cédula/NIT ' + limpio.documento + ' ya está registrada para ' + nombreCliente(dup) + '.');
+      if (existente) {
+        Object.assign(existente, limpio);
+        api.guardar();
+        return existente;
+      }
+      var nuevo = Object.assign({ id: U.uid(), creditoUsado: 0, creado: ahora() }, limpio);
+      api.data.clientes.push(nuevo);
+      api.guardar();
+      return nuevo;
+    },
+
+    eliminarCliente: function (id) {
+      Auth.exigirAdmin();
+      var c = api.cliente(id);
+      if (!c) throw new Error('Cliente no encontrado.');
+      if (c.creditoUsado > 0) throw new Error('El cliente tiene una deuda de ' + U.fmt(c.creditoUsado) + '. Registre el pago antes de eliminarlo o desactívelo.');
+      api.data.clientes = api.data.clientes.filter(function (x) { return x.id !== id; });
+      api.guardar();
+    },
+
+    /** Abono (pago) de un cliente: reduce su crédito usado. */
+    registrarAbono: function (clienteId, monto, metodo, nota) {
+      var u = Auth.exigirAdmin();
+      var c = api.cliente(clienteId);
+      if (!c) throw new Error('Cliente no encontrado.');
+      monto = U.r2(U.num(monto));
+      if (monto <= 0) throw new Error('El monto del abono debe ser mayor a 0.');
+      if (monto > c.creditoUsado) throw new Error('El abono supera la deuda del cliente (' + U.fmt(c.creditoUsado) + ').');
+      c.creditoUsado = U.sub(c.creditoUsado, monto);
+      var a = {
+        id: U.uid(), clienteId: c.id, clienteNombre: nombreCliente(c), monto: monto,
+        metodo: ['efectivo', 'qr', 'tarjeta'].indexOf(metodo) >= 0 ? metodo : 'efectivo',
+        nota: txt(nota), fecha: ahora(), saldo: c.creditoUsado, usuarioId: u.id, usuarioNombre: u.nombre
+      };
+      api.data.abonos.push(a);
+      api.guardar();
+      return a;
+    },
+
+    /* ---------- Empleados y asistencia ---------- */
+    empleado: function (id) { return buscar(api.data.empleados, id); },
+
+    guardarEmpleado: function (e) {
+      Auth.exigirAdmin();
+      var existente = e.id ? api.empleado(e.id) : null;
+      if (e.id && !existente) throw new Error('Empleado no encontrado.');
+      var limpio = {
+        nombre: txt(e.nombre), apellido: txt(e.apellido), cedula: txt(e.cedula), puesto: txt(e.puesto),
+        salarioBase: U.r2(U.num(e.salarioBase)),
+        fechaIngreso: fechaValida(e.fechaIngreso) ? e.fechaIngreso : '',
+        activo: e.activo === undefined ? (existente ? existente.activo : true) : !!e.activo
+      };
+      if (!limpio.nombre) throw new Error('El nombre del empleado es obligatorio.');
+      if (!limpio.cedula) throw new Error('La cédula es obligatoria.');
+      if (limpio.salarioBase < 0) throw new Error('El salario no puede ser negativo.');
+      var dup = api.data.empleados.find(function (x) { return mismo(x.cedula, limpio.cedula) && (!existente || x.id !== existente.id); });
+      if (dup) throw new Error('La cédula ' + limpio.cedula + ' ya está registrada.');
+      if (existente) {
+        Object.assign(existente, limpio);
+        api.guardar();
+        return existente;
+      }
+      var nuevo = Object.assign({ id: U.uid(), creado: ahora() }, limpio);
+      api.data.empleados.push(nuevo);
+      api.guardar();
+      return nuevo;
+    },
+
+    eliminarEmpleado: function (id) {
+      Auth.exigirAdmin();
+      if (!api.empleado(id)) throw new Error('Empleado no encontrado.');
+      api.data.empleados = api.data.empleados.filter(function (x) { return x.id !== id; });
+      api.data.asistencias = api.data.asistencias.filter(function (a) { return a.empleadoId !== id; });
+      api.guardar();
+    },
+
+    asistencia: function (empleadoId, fecha) {
+      return api.data.asistencias.find(function (a) { return a.empleadoId === empleadoId && a.fecha === fecha; }) || null;
+    },
+
+    /** Marca la asistencia del día (una sola por empleado y fecha; marcar de nuevo la reemplaza). estado '' la borra. */
+    marcarAsistencia: function (empleadoId, fecha, estado, nota) {
+      var u = Auth.exigirAdmin();
+      var emp = api.empleado(empleadoId);
+      if (!emp) throw new Error('Empleado no encontrado.');
+      if (!fechaValida(fecha)) throw new Error('Fecha no válida.');
+      var existente = api.asistencia(empleadoId, fecha);
+      if (!estado) {
+        if (existente) api.data.asistencias = api.data.asistencias.filter(function (a) { return a !== existente; });
+        api.guardar();
+        return null;
+      }
+      if (ESTADOS_ASISTENCIA.indexOf(estado) < 0) throw new Error('Estado de asistencia no válido.');
+      var reg = existente || { id: U.uid(), empleadoId: empleadoId, fecha: fecha };
+      reg.estado = estado;
+      reg.nota = txt(nota);
+      reg.marcado = ahora();
+      reg.usuarioId = u.id;
+      reg.usuarioNombre = u.nombre;
+      if (!existente) api.data.asistencias.push(reg);
+      api.guardar();
+      return reg;
+    },
+
+    /** Resumen mensual ('AAAA-MM'): por empleado, cantidad de días por estado. */
+    resumenAsistencia: function (mes) {
+      return api.data.empleados.slice().sort(function (a, b) {
+        return (a.nombre + ' ' + a.apellido).localeCompare(b.nombre + ' ' + b.apellido, 'es');
+      }).map(function (emp) {
+        var r = { empleado: emp, presente: 0, falta: 0, permiso: 0, tardanza: 0, total: 0 };
+        api.data.asistencias.forEach(function (a) {
+          if (a.empleadoId === emp.id && a.fecha.slice(0, 7) === mes && r[a.estado] !== undefined) { r[a.estado]++; r.total++; }
+        });
+        return r;
+      });
+    },
+
+    /* ---------- Otros ingresos / egresos de caja ---------- */
+    registrarMovimiento: function (m) {
+      var u = Auth.exigirAdmin();
+      var tipo = m.tipo === 'egreso' ? 'egreso' : 'ingreso';
+      var monto = U.r2(U.num(m.monto));
+      var concepto = txt(m.concepto);
+      if (!concepto) throw new Error('El concepto es obligatorio.');
+      if (monto <= 0) throw new Error('El monto debe ser mayor a 0.');
+      var caja = m.cajaId ? api.caja(m.cajaId) : null;
+      if (m.cajaId && (!caja || caja.estado !== 'abierta')) throw new Error('La caja seleccionada ya no está abierta.');
+      var metodo = ['efectivo', 'qr', 'tarjeta'].indexOf(m.metodo) >= 0 ? m.metodo : 'efectivo';
+      if (caja && metodo !== 'efectivo') throw new Error('Solo los movimientos en efectivo se asignan a una caja.');
+      var fecha = ahora();
+      if (fechaValida(m.fecha) && m.fecha !== U.fechaInput()) fecha = new Date(m.fecha + 'T12:00:00').toISOString();
+      var mov = {
+        id: U.uid(), tipo: tipo, concepto: concepto, monto: monto, fecha: fecha, metodo: metodo,
+        cajaId: caja ? caja.id : null, cajaNombre: caja ? caja.usuarioNombre : '',
+        notas: txt(m.notas), usuarioId: u.id, usuarioNombre: u.nombre, registrado: ahora()
+      };
+      api.data.movimientos.push(mov);
+      api.guardar();
+      return mov;
+    },
+
+    eliminarMovimiento: function (id) {
+      Auth.exigirAdmin();
+      var m = buscar(api.data.movimientos, id);
+      if (!m) throw new Error('Movimiento no encontrado.');
+      var c = m.cajaId ? api.caja(m.cajaId) : null;
+      if (c && c.estado === 'cerrada') throw new Error('No se puede eliminar: la caja de este movimiento ya fue cerrada.');
+      api.data.movimientos = api.data.movimientos.filter(function (x) { return x.id !== id; });
+      api.guardar();
+    },
+
+    /* ---------- Conteo físico (auditoría de inventario) ---------- */
+    auditoria: function (id) { return buscar(api.data.auditorias, id); },
+
+    auditoriaEnCurso: function () {
+      return api.data.auditorias.find(function (a) { return a.estado === 'en_curso'; }) || null;
+    },
+
+    iniciarAuditoria: function (fecha, nota) {
+      var u = Auth.exigirAdmin();
+      if (api.auditoriaEnCurso()) throw new Error('Ya hay un conteo físico en curso. Finalícelo o cancélelo primero.');
+      if (!api.data.productos.length) throw new Error('No hay productos para contar.');
+      var a = {
+        id: U.uid(), fecha: fechaValida(fecha) ? fecha : U.fechaInput(), inicio: ahora(), estado: 'en_curso',
+        nota: txt(nota), usuarioId: u.id, usuarioNombre: u.nombre,
+        items: api.data.productos.slice().sort(function (x, y) { return x.nombre.localeCompare(y.nombre, 'es'); }).map(function (p) {
+          return {
+            productoId: p.id, codigo: p.codigo, nombre: p.nombre, categoria: p.categoria, ubicacion: p.ubicacion || '',
+            costo: p.precioCompra, stockInicial: p.stock, fisico: null
+          };
+        })
+      };
+      api.data.auditorias.push(a);
+      api.guardar();
+      return a;
+    },
+
+    /** Registra la cantidad física contada de un producto ('' = sin contar). */
+    registrarConteo: function (auditoriaId, productoId, fisico) {
+      Auth.exigirAdmin();
+      var a = api.auditoria(auditoriaId);
+      if (!a || a.estado !== 'en_curso') throw new Error('El conteo no está en curso.');
+      var it = a.items.find(function (x) { return x.productoId === productoId; });
+      if (!it) throw new Error('El producto no forma parte de este conteo.');
+      if (txt(fisico) === '') {
+        it.fisico = null;
+      } else {
+        var n = U.r3(U.num(fisico));
+        if (n < 0) throw new Error('La cantidad contada no puede ser negativa.');
+        it.fisico = n;
+      }
+      api.guardar();
+      return it;
+    },
+
+    /**
+     * Cruce stock esperado vs físico. Mientras el conteo está en curso el esperado es el stock
+     * actual del sistema (incluye ventas e ingresos hechos durante el conteo); al finalizar queda fijo.
+     */
+    cruceAuditoria: function (a) {
+      var enCurso = a.estado === 'en_curso';
+      var filas = a.items.map(function (it) {
+        var p = api.producto(it.productoId);
+        var esperado = enCurso ? (p ? p.stock : it.stockInicial) : (it.esperado !== undefined ? it.esperado : it.stockInicial);
+        var fisico = it.fisico === undefined ? null : it.fisico;
+        var dif = fisico === null ? null : U.r3(fisico - esperado);
+        return {
+          productoId: it.productoId, codigo: it.codigo, nombre: it.nombre, categoria: it.categoria, ubicacion: it.ubicacion,
+          costo: it.costo, esperado: esperado, fisico: fisico,
+          diferencia: dif, valor: dif === null ? null : U.mul(it.costo, dif), existe: !!p
+        };
+      });
+      var t = { contados: 0, conDiferencia: 0, faltante: 0, sobrante: 0, valorFaltante: 0, valorSobrante: 0, valorNeto: 0 };
+      filas.forEach(function (f) {
+        if (f.fisico === null) return;
+        t.contados++;
+        if (f.diferencia !== 0) t.conDiferencia++;
+        if (f.diferencia < 0) { t.faltante = U.r3(t.faltante - f.diferencia); t.valorFaltante = U.sub(t.valorFaltante, f.valor); }
+        if (f.diferencia > 0) { t.sobrante = U.r3(t.sobrante + f.diferencia); t.valorSobrante = U.sum([t.valorSobrante, f.valor]); }
+      });
+      t.valorNeto = U.sub(t.valorSobrante, t.valorFaltante);
+      return { filas: filas, totales: t };
+    },
+
+    /** Finaliza el conteo: ajusta el stock de los productos contados al valor físico y guarda el historial. */
+    finalizarAuditoria: function (id) {
+      var u = Auth.exigirAdmin();
+      var a = api.auditoria(id);
+      if (!a || a.estado !== 'en_curso') throw new Error('El conteo no está en curso.');
+      if (!a.items.some(function (it) { return it.fisico !== null && it.fisico !== undefined; })) {
+        throw new Error('Registre al menos una cantidad contada antes de finalizar.');
+      }
+      var ajustes = 0;
+      a.items.forEach(function (it) {
+        var p = api.producto(it.productoId);
+        it.esperado = p ? p.stock : it.stockInicial;
+        if (it.fisico === null || it.fisico === undefined || !p) return;
+        it.diferencia = U.r3(it.fisico - it.esperado);
+        if (it.diferencia !== 0) { p.stock = it.fisico; ajustes++; }
+      });
+      a.estado = 'finalizada';
+      a.fin = ahora();
+      a.finalizadaPorId = u.id;
+      a.finalizadaPorNombre = u.nombre;
+      a.ajustes = ajustes;
+      a.totales = api.cruceAuditoria(a).totales;
+      api.guardar();
+      return a;
+    },
+
+    cancelarAuditoria: function (id) {
+      var u = Auth.exigirAdmin();
+      var a = api.auditoria(id);
+      if (!a || a.estado !== 'en_curso') throw new Error('El conteo no está en curso.');
+      a.estado = 'cancelada';
+      a.fin = ahora();
+      a.finalizadaPorId = u.id;
+      a.finalizadaPorNombre = u.nombre;
+      api.guardar();
+      return a;
+    },
+
+    /* ---------- Usuarios ---------- */
+    usuario: function (id) { return buscar(api.data.usuarios, id); },
 
     /** Busca por nombre de usuario sin distinguir mayúsculas/minúsculas. */
     porUsuario: function (nombreUsuario) {
@@ -332,8 +753,8 @@ var DB = (function () {
       var existente = u.id ? api.usuario(u.id) : null;
       if (u.id && !existente) throw new Error('Usuario no encontrado.');
       var limpio = {
-        nombre: String(u.nombre || '').trim(),
-        usuario: String(u.usuario || '').trim(),
+        nombre: txt(u.nombre),
+        usuario: txt(u.usuario),
         rol: u.rol === 'admin' ? 'admin' : 'cajero',
         activo: u.activo === undefined ? (existente ? existente.activo : true) : !!u.activo
       };
@@ -361,7 +782,8 @@ var DB = (function () {
       var sal = Auth.nuevaSal();
       var nuevo = Object.assign({
         id: U.uid(), sal: sal, hash: Auth.hashClave(sal, u.clave),
-        debeCambiarClave: false, creado: new Date().toISOString(), ultimoIngreso: null
+        debeCambiarClave: false, creado: ahora(), ultimoIngreso: null, ultimoAcceso: null,
+        intentosFallidos: 0, bloqueadoHasta: null
       }, limpio);
       api.data.usuarios.push(nuevo);
       api.guardar();
@@ -386,6 +808,8 @@ var DB = (function () {
       u.sal = Auth.nuevaSal();
       u.hash = Auth.hashClave(u.sal, nueva);
       u.debeCambiarClave = false;
+      u.intentosFallidos = 0;
+      u.bloqueadoHasta = null;
       api.guardar();
       return u;
     },
@@ -401,10 +825,49 @@ var DB = (function () {
       api.guardar();
     },
 
+    /** Inicio de sesión correcto: guarda último ingreso/acceso y reinicia los intentos fallidos. */
     registrarIngreso: function (id) {
       var u = api.usuario(id);
       if (!u) return;
-      u.ultimoIngreso = new Date().toISOString();
+      u.ultimoIngreso = ahora();
+      u.ultimoAcceso = u.ultimoIngreso;
+      u.intentosFallidos = 0;
+      u.bloqueadoHasta = null;
+      api.guardar();
+    },
+
+    /** Milisegundos que faltan para que se desbloquee la cuenta (0 si no está bloqueada). */
+    bloqueoRestante: function (u) {
+      if (!u || !u.bloqueadoHasta) return 0;
+      var ms = new Date(u.bloqueadoHasta).getTime() - Date.now();
+      return ms > 0 ? ms : 0;
+    },
+
+    /**
+     * Contraseña incorrecta: suma un intento. Al llegar a MAX_INTENTOS bloquea la cuenta 5 minutos.
+     * Devuelve { restantes, bloqueadoMs }. No requiere sesión (se usa desde la pantalla de inicio).
+     */
+    registrarIntentoFallido: function (id) {
+      var u = api.usuario(id);
+      if (!u) return { restantes: MAX_INTENTOS, bloqueadoMs: 0 };
+      if (u.bloqueadoHasta && !api.bloqueoRestante(u)) { u.bloqueadoHasta = null; u.intentosFallidos = 0; }
+      u.intentosFallidos = (u.intentosFallidos || 0) + 1;
+      var res = { restantes: Math.max(0, MAX_INTENTOS - u.intentosFallidos), bloqueadoMs: 0 };
+      if (u.intentosFallidos >= MAX_INTENTOS) {
+        u.bloqueadoHasta = new Date(Date.now() + BLOQUEO_MS).toISOString();
+        u.intentosFallidos = 0;
+        res.bloqueadoMs = BLOQUEO_MS;
+      }
+      api.guardar();
+      return res;
+    },
+
+    desbloquearUsuario: function (id) {
+      Auth.exigirAdmin();
+      var u = api.usuario(id);
+      if (!u) throw new Error('Usuario no encontrado.');
+      u.intentosFallidos = 0;
+      u.bloqueadoHasta = null;
       api.guardar();
     },
 
@@ -424,11 +887,7 @@ var DB = (function () {
     /* ---------- Respaldo ---------- */
     exportar: function () {
       Auth.exigirAdmin();
-      return JSON.stringify({
-        app: 'pos-micromercado',
-        exportado: new Date().toISOString(),
-        datos: api.data
-      }, null, 2);
+      return JSON.stringify(JSON.parse(api.estadoCompleto()), null, 2);
     },
 
     importar: function (texto) {
@@ -448,7 +907,7 @@ var DB = (function () {
       api.guardar();
     },
 
-    /** Borra productos, ventas, cajas y configuración. Las cuentas de usuario se conservan. */
+    /** Borra todos los datos del negocio (productos, ventas, cajas, clientes, empleados…). Las cuentas de usuario se conservan. */
     reiniciar: function (conEjemplos) {
       Auth.exigirAdmin();
       var usuarios = api.data.usuarios;
@@ -456,6 +915,7 @@ var DB = (function () {
       api.data.usuarios = usuarios;
       asegurarAdmin(api.data);
       if (conEjemplos) sembrar();
+      sincronizarCategorias(api.data);
       api.data.sembrado = true;
       api.guardar();
     }
@@ -463,6 +923,51 @@ var DB = (function () {
 
   function validarClave(clave) {
     if (String(clave || '').length < 4) throw new Error('La contraseña debe tener al menos 4 caracteres.');
+  }
+
+  function nombreCliente(c) { return (c.nombre + ' ' + (c.apellido || '')).trim(); }
+
+  /** Agrupa los productos vendidos: [{productoId, codigo, nombre, cantidad, importe, costo}] (más vendidos primero). */
+  function agruparProductos(ventas) {
+    var mapa = {};
+    ventas.forEach(function (v) {
+      v.items.forEach(function (l) {
+        var k = l.productoId || l.nombre;
+        if (!mapa[k]) mapa[k] = { productoId: l.productoId, codigo: l.codigo || '', nombre: l.nombre, cantidad: 0, importe: 0, costo: 0 };
+        mapa[k].cantidad = U.r3(mapa[k].cantidad + l.cantidad);
+        mapa[k].importe = U.sum([mapa[k].importe, l.subtotal]);
+        mapa[k].costo = U.sum([mapa[k].costo, U.mul(l.costo || 0, l.cantidad)]);
+      });
+    });
+    return Object.keys(mapa).map(function (k) { return mapa[k]; })
+      .sort(function (a, b) { return b.cantidad - a.cantidad || b.importe - a.importe; });
+  }
+  api.agruparProductos = agruparProductos;
+
+  /** Actualiza el último acceso del usuario con sesión (como máximo una vez por minuto). */
+  function marcarAcceso() {
+    var u = window.Auth ? Auth.usuario() : null;
+    if (!u) return;
+    var t = u.ultimoAcceso ? new Date(u.ultimoAcceso).getTime() : 0;
+    if (Date.now() - t > 60000) u.ultimoAcceso = ahora();
+  }
+
+  /** Devuelve la categoría con ese nombre (sin distinguir mayúsculas); si no existe, la crea. */
+  function asegurarCategoria(d, nombre) {
+    var c = d.categorias.find(function (x) { return mismo(x.nombre, nombre); });
+    if (c) return c;
+    c = { id: U.uid(), nombre: txt(nombre), descripcion: '', activo: true, creado: ahora() };
+    d.categorias.push(c);
+    return c;
+  }
+
+  /** Garantiza que toda categoría usada por un producto exista en la lista (migra las categorías de texto libre). */
+  function sincronizarCategorias(d) {
+    var antes = d.categorias.length;
+    d.productos.forEach(function (p) {
+      p.categoria = asegurarCategoria(d, p.categoria || 'General').nombre;
+    });
+    return d.categorias.length !== antes;
   }
 
   /**
@@ -475,10 +980,11 @@ var DB = (function () {
     if (d.usuarios.some(function (u) { return u.rol === 'admin' && u.activo; })) return false;
     var sal = Auth.nuevaSal();
     var existente = d.usuarios.find(function (u) { return u.usuario.toLowerCase() === USUARIO_INICIAL; });
-    var admin = existente || { id: U.uid(), usuario: USUARIO_INICIAL, creado: new Date().toISOString(), ultimoIngreso: null };
+    var admin = existente || { id: U.uid(), usuario: USUARIO_INICIAL, creado: ahora(), ultimoIngreso: null, ultimoAcceso: null };
     Object.assign(admin, {
       nombre: existente ? existente.nombre : 'Administrador', rol: 'admin', activo: true,
-      sal: sal, hash: Auth.hashClave(sal, CLAVE_INICIAL), debeCambiarClave: true
+      sal: sal, hash: Auth.hashClave(sal, CLAVE_INICIAL), debeCambiarClave: true,
+      intentosFallidos: 0, bloqueadoHasta: null
     });
     if (!existente) d.usuarios.push(admin);
     return true;
@@ -487,23 +993,32 @@ var DB = (function () {
   function sembrar() {
     PRODUCTOS_EJEMPLO.forEach(function (f) {
       api.data.productos.push({
-        id: U.uid(), codigo: f[0], nombre: f[1], categoria: f[2],
+        id: U.uid(), codigo: f[0], nombre: f[1], categoria: f[2], ubicacion: '',
         precioCompra: f[3], precioVenta: f[4], stock: f[5], stockMinimo: f[6],
-        creado: new Date().toISOString()
+        creado: ahora()
       });
     });
   }
 
+  /** Normaliza datos guardados o importados. Migra datos de versiones anteriores sin perder nada. */
   function normalizar(d) {
     var base = vacio();
+    var lista = function (k) { return Array.isArray(d[k]) ? d[k] : []; };
     var out = {
       version: VERSION,
       config: Object.assign(configInicial(), d.config || {}),
-      productos: Array.isArray(d.productos) ? d.productos : [],
-      ventas: Array.isArray(d.ventas) ? d.ventas : [],
-      cajas: Array.isArray(d.cajas) ? d.cajas : [],
-      ingresos: Array.isArray(d.ingresos) ? d.ingresos : [],
-      usuarios: Array.isArray(d.usuarios) ? d.usuarios : [],
+      productos: lista('productos'),
+      categorias: lista('categorias'),
+      ventas: lista('ventas'),
+      cajas: lista('cajas'),
+      ingresos: lista('ingresos'),
+      movimientos: lista('movimientos'),
+      clientes: lista('clientes'),
+      abonos: lista('abonos'),
+      empleados: lista('empleados'),
+      asistencias: lista('asistencias'),
+      auditorias: lista('auditorias'),
+      usuarios: lista('usuarios'),
       secuencia: Object.assign(base.secuencia, d.secuencia || {}),
       sembrado: !!d.sembrado
     };
@@ -515,7 +1030,38 @@ var DB = (function () {
       p.stockMinimo = U.r3(U.num(p.stockMinimo));
       p.codigo = String(p.codigo || '');
       p.nombre = String(p.nombre || '');
-      p.categoria = String(p.categoria || 'General');
+      p.categoria = String(p.categoria || 'General').trim() || 'General';
+      p.ubicacion = String(p.ubicacion || '');
+    });
+    out.categorias = out.categorias.filter(function (c) { return c && txt(c.nombre); });
+    out.categorias.forEach(function (c) {
+      c.id = c.id || U.uid();
+      c.nombre = txt(c.nombre);
+      c.descripcion = String(c.descripcion || '');
+      c.activo = c.activo !== false;
+    });
+    sincronizarCategorias(out);
+    out.ventas.forEach(function (v) {
+      v.clienteNombre = v.clienteNombre || CONSUMIDOR_FINAL;
+      v.clienteId = v.clienteId || null;
+    });
+    out.ingresos.forEach(function (i) {
+      if (i.monto === undefined) i.monto = U.mul(i.costo || 0, i.cantidad || 0);
+    });
+    out.clientes.forEach(function (c) {
+      c.id = c.id || U.uid();
+      c.nombre = String(c.nombre || '');
+      c.apellido = String(c.apellido || '');
+      c.documento = String(c.documento || '');
+      c.limiteCredito = U.r2(U.num(c.limiteCredito));
+      c.creditoUsado = U.r2(U.num(c.creditoUsado));
+      c.categoria = CATEGORIAS_CLIENTE.indexOf(c.categoria) >= 0 ? c.categoria : 'regular';
+      c.activo = c.activo !== false;
+    });
+    out.empleados.forEach(function (e) {
+      e.id = e.id || U.uid();
+      e.activo = e.activo !== false;
+      e.salarioBase = U.r2(U.num(e.salarioBase));
     });
     out.usuarios = out.usuarios.filter(function (u) { return u && u.usuario; });
     out.usuarios.forEach(function (u) {
@@ -525,6 +1071,9 @@ var DB = (function () {
       u.rol = u.rol === 'admin' ? 'admin' : 'cajero';
       u.activo = u.activo !== false;
       u.debeCambiarClave = !!u.debeCambiarClave;
+      u.intentosFallidos = Number(u.intentosFallidos) || 0;
+      u.bloqueadoHasta = u.bloqueadoHasta || null;
+      if (u.ultimoAcceso === undefined) u.ultimoAcceso = u.ultimoIngreso || null;
     });
     var maxNum = out.ventas.reduce(function (m, v) { return Math.max(m, Number(v.numero) || 0); }, 0);
     if (out.secuencia.venta < maxNum) out.secuencia.venta = maxNum;

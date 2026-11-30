@@ -71,8 +71,14 @@
         <a href="#venta" data-vista="venta"><span aria-hidden="true">🧾</span> Venta</a>
         <a href="#misventas" data-vista="misventas"><span aria-hidden="true">📋</span> Mis ventas</a>
         <a href="#productos" data-vista="productos"><span aria-hidden="true">📦</span> Productos</a>
+        <a href="#categorias" data-vista="categorias"><span aria-hidden="true">🏷️</span> Categorías</a>
+        <a href="#ingresos" data-vista="ingresos"><span aria-hidden="true">🚚</span> Ingreso mercadería</a>
+        <a href="#auditoria" data-vista="auditoria"><span aria-hidden="true">🔍</span> Conteo físico</a>
         <a href="#ventas" data-vista="ventas"><span aria-hidden="true">📋</span> Ventas</a>
         <a href="#caja" data-vista="caja"><span aria-hidden="true">💵</span> <span class="txt-menu-caja">Caja</span></a>
+        <a href="#movimientos" data-vista="movimientos"><span aria-hidden="true">💱</span> Ingresos y egresos</a>
+        <a href="#clientes" data-vista="clientes"><span aria-hidden="true">🤝</span> Clientes</a>
+        <a href="#empleados" data-vista="empleados"><span aria-hidden="true">🪪</span> Empleados</a>
         <a href="#reportes" data-vista="reportes"><span aria-hidden="true">📊</span> Reportes</a>
         <a href="#usuarios" data-vista="usuarios"><span aria-hidden="true">👥</span> Usuarios</a>
         <a href="#config" data-vista="config"><span aria-hidden="true">⚙️</span> Configuración</a>
@@ -80,7 +86,9 @@
       <div class="lateral-pie">
         <div id="estado-caja" class="estado-caja"></div>
         <div class="atajos" id="atajos">
-          <kbd>F2</kbd> Buscar &nbsp; <kbd>F9</kbd> Cobrar
+          <span><kbd>F1</kbd> Cobrar</span> <span><kbd>F2</kbd> Buscar</span>
+          <span><kbd>Supr</kbd> Quitar ítem</span> <span><kbd>Esc</kbd> Limpiar todo</span>
+          <span><kbd>↑</kbd><kbd>↓</kbd> Elegir ítem</span>
         </div>
       </div>
     </aside>
@@ -102,9 +110,17 @@
           <div class="pos-der panel">
             <div class="carrito-cab">
               <h2>Carrito</h2>
-              <button type="button" class="btn btn-chico" id="pos-vaciar">Vaciar</button>
+              <span class="factura-num" id="pos-factura" title="Número de la próxima factura"></span>
             </div>
-            <div class="carrito" id="pos-carrito"></div>
+            <div class="cliente-fila">
+              <label for="pos-cliente">Cliente</label>
+              <select id="pos-cliente"></select>
+            </div>
+            <div class="carrito" id="pos-carrito" tabindex="-1" aria-label="Carrito (use ↑ ↓ para elegir un ítem)"></div>
+            <div class="acciones-carrito">
+              <button type="button" class="btn btn-chico" id="pos-quitar">QUITAR ITEM (Supr)</button>
+              <button type="button" class="btn btn-chico peligro" id="pos-vaciar">LIMPIAR TODO (Esc)</button>
+            </div>
 
             <div class="totales">
               <div class="fila"><span>Subtotal</span><strong id="pos-subtotal">0.00</strong></div>
@@ -126,7 +142,9 @@
                 <button type="button" class="metodo activo" data-metodo="efectivo">💵 Efectivo</button>
                 <button type="button" class="metodo" data-metodo="qr">📱 QR</button>
                 <button type="button" class="metodo" data-metodo="tarjeta">💳 Tarjeta</button>
+                <button type="button" class="metodo" data-metodo="credito">📒 Crédito</button>
               </div>
+              <div id="pos-credito" class="info-credito" hidden></div>
               <div id="pos-efectivo" class="efectivo">
                 <div class="fila">
                   <label for="pos-recibido">Recibido</label>
@@ -135,7 +153,7 @@
                 <div class="billetes" id="pos-billetes"></div>
                 <div class="fila cambio"><span>Cambio</span><strong id="pos-cambio">0.00</strong></div>
               </div>
-              <button type="button" class="btn primario btn-cobrar" id="pos-cobrar">Cobrar (F9)</button>
+              <button type="button" class="btn primario btn-cobrar" id="pos-cobrar">COBRAR (F1)</button>
               <div id="pos-aviso-caja" class="aviso" hidden></div>
             </div>
           </div>
@@ -147,6 +165,7 @@
         <div class="cab-vista">
           <h1>Productos e inventario</h1>
           <div class="acciones">
+            <button type="button" class="btn" id="prod-excel">⬇ Excel</button>
             <button type="button" class="btn primario" id="prod-nuevo">+ Nuevo producto</button>
           </div>
         </div>
@@ -160,7 +179,7 @@
             <table class="tabla" id="prod-tabla">
               <thead>
                 <tr>
-                  <th>Código</th><th>Nombre</th><th>Categoría</th>
+                  <th>Código</th><th>Nombre</th><th>Categoría</th><th>Ubicación</th>
                   <th class="num">P. compra</th><th class="num">P. venta</th>
                   <th class="num">Stock</th><th class="num">Mín.</th><th>Acciones</th>
                 </tr>
@@ -176,6 +195,9 @@
       <section class="vista" id="vista-ventas" hidden>
         <div class="cab-vista">
           <h1>Historial de ventas</h1>
+          <div class="acciones">
+            <button type="button" class="btn" id="ventas-excel">⬇ Exportar a Excel</button>
+          </div>
         </div>
         <div class="panel">
           <div class="barra-filtros">
@@ -187,14 +209,16 @@
               <option value="efectivo">Efectivo</option>
               <option value="qr">QR</option>
               <option value="tarjeta">Tarjeta</option>
+              <option value="credito">Crédito</option>
             </select>
+            <input type="search" id="ventas-buscar" placeholder="N° de factura o cliente" aria-label="Buscar por factura o cliente">
             <label class="check"><input type="checkbox" id="ventas-anuladas" checked> Mostrar anuladas</label>
           </div>
           <div class="tabla-scroll">
             <table class="tabla" id="ventas-tabla">
               <thead>
                 <tr>
-                  <th>N°</th><th>Fecha</th><th>Atendido por</th><th>Productos</th><th>Método</th>
+                  <th>Factura N°</th><th>Fecha</th><th>Atendido por</th><th>Cliente</th><th>Productos</th><th>Método</th>
                   <th class="num">Total</th><th>Estado</th><th>Acciones</th>
                 </tr>
               </thead>
@@ -218,7 +242,10 @@
           <div class="barra-filtros">
             <label>Desde <input type="date" id="rep-desde"></label>
             <label>Hasta <input type="date" id="rep-hasta"></label>
+            <select id="rep-cajera" aria-label="Cajera"></select>
+            <select id="rep-turno" aria-label="Turno de caja"></select>
             <button type="button" class="btn btn-chico" id="rep-hoy">Hoy</button>
+            <button type="button" class="btn btn-chico" id="rep-excel">⬇ Excel</button>
           </div>
         </div>
         <div id="rep-contenido"></div>
@@ -228,6 +255,146 @@
       <section class="vista" id="vista-misventas" hidden>
         <div class="cab-vista"><h1>Mis ventas de hoy</h1></div>
         <div id="misventas-contenido"></div>
+      </section>
+
+      <!-- ============ CATEGORÍAS (administrador) ============ -->
+      <section class="vista" id="vista-categorias" hidden>
+        <div class="cab-vista">
+          <h1>Categorías</h1>
+          <div class="acciones">
+            <button type="button" class="btn primario" id="cat-nueva">+ Nueva categoría</button>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="tabla-scroll">
+            <table class="tabla" id="cat-tabla">
+              <thead>
+                <tr><th>Nombre</th><th>Descripción</th><th class="num">Productos</th><th>Estado</th><th>Acciones</th></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p class="nota">Los productos eligen su categoría de esta lista. Una categoría inactiva no aparece al crear productos
+            nuevos, pero los productos que ya la tienen la conservan.</p>
+        </div>
+      </section>
+
+      <!-- ============ INGRESO DE MERCADERÍA (administrador) ============ -->
+      <section class="vista" id="vista-ingresos" hidden>
+        <div class="cab-vista">
+          <h1>Ingreso de mercadería</h1>
+          <div class="acciones">
+            <button type="button" class="btn" id="ing-excel">⬇ Excel</button>
+            <button type="button" class="btn primario" id="ing-nuevo">+ Registrar ingreso</button>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="barra-filtros">
+            <label>Desde <input type="date" id="ing-desde"></label>
+            <label>Hasta <input type="date" id="ing-hasta"></label>
+            <input type="search" id="ing-buscar" placeholder="Buscar producto, nota o usuario" aria-label="Buscar ingresos">
+          </div>
+          <div class="tabla-scroll">
+            <table class="tabla" id="ing-tabla">
+              <thead>
+                <tr><th>Fecha</th><th>Producto</th><th class="num">Cantidad</th><th class="num">Costo unit.</th>
+                  <th class="num">Monto</th><th>Usuario</th><th>Notas</th></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p class="pie-tabla" id="ing-resumen"></p>
+        </div>
+      </section>
+
+      <!-- ============ CONTEO FÍSICO / AUDITORÍA (administrador) ============ -->
+      <section class="vista" id="vista-auditoria" hidden>
+        <div class="cab-vista"><h1>Conteo físico de inventario</h1></div>
+        <div id="aud-contenido"></div>
+      </section>
+
+      <!-- ============ INGRESOS Y EGRESOS DE CAJA (administrador) ============ -->
+      <section class="vista" id="vista-movimientos" hidden>
+        <div class="cab-vista">
+          <h1>Ingresos y egresos de caja</h1>
+          <div class="acciones">
+            <button type="button" class="btn" id="mov-excel">⬇ Excel</button>
+            <button type="button" class="btn primario" id="mov-nuevo">+ Nuevo movimiento</button>
+          </div>
+        </div>
+        <div id="mov-tarjetas" class="tarjetas"></div>
+        <div class="panel">
+          <div class="barra-filtros">
+            <label>Desde <input type="date" id="mov-desde"></label>
+            <label>Hasta <input type="date" id="mov-hasta"></label>
+            <select id="mov-tipo" aria-label="Tipo">
+              <option value="">Ingresos y egresos</option>
+              <option value="ingreso">Solo ingresos</option>
+              <option value="egreso">Solo egresos</option>
+            </select>
+          </div>
+          <div class="tabla-scroll">
+            <table class="tabla" id="mov-tabla">
+              <thead>
+                <tr><th>Fecha</th><th>Tipo</th><th>Concepto</th><th>Método</th><th>Caja</th>
+                  <th class="num">Monto</th><th>Registrado por</th><th>Notas</th><th></th></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p class="nota">Otros ingresos (p. ej. aporte de cambio) y egresos (pago a proveedores, servicios, compras menores).
+            Si un movimiento en efectivo se asigna a una caja abierta, se suma o resta del efectivo esperado de ese turno.</p>
+        </div>
+      </section>
+
+      <!-- ============ CLIENTES (administrador) ============ -->
+      <section class="vista" id="vista-clientes" hidden>
+        <div class="cab-vista">
+          <h1>Clientes y créditos</h1>
+          <div class="acciones">
+            <button type="button" class="btn" id="cli-excel">⬇ Excel</button>
+            <button type="button" class="btn primario" id="cli-nuevo">+ Nuevo cliente</button>
+          </div>
+        </div>
+        <div id="cli-tarjetas" class="tarjetas"></div>
+        <div class="panel">
+          <div class="barra-filtros">
+            <input type="search" id="cli-buscar" placeholder="Buscar por nombre, apellido o cédula/NIT" aria-label="Buscar clientes">
+            <select id="cli-categoria" aria-label="Categoría de cliente">
+              <option value="">Todas las categorías</option>
+              <option value="regular">Regular</option>
+              <option value="frecuente">Frecuente</option>
+              <option value="mayorista">Mayorista</option>
+            </select>
+            <label class="check"><input type="checkbox" id="cli-deuda"> Solo con deuda</label>
+          </div>
+          <div class="tabla-scroll">
+            <table class="tabla" id="cli-tabla">
+              <thead>
+                <tr><th>Cliente</th><th>Cédula / NIT</th><th>Categoría</th><th class="num">Límite</th>
+                  <th class="num">Deuda</th><th class="num">Disponible</th><th>Estado</th><th>Acciones</th></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel">
+          <h2>Últimos abonos</h2>
+          <div id="cli-abonos"></div>
+        </div>
+      </section>
+
+      <!-- ============ EMPLEADOS Y ASISTENCIA (administrador) ============ -->
+      <section class="vista" id="vista-empleados" hidden>
+        <div class="cab-vista">
+          <h1>Empleados y asistencia</h1>
+          <div class="pestanas" id="emp-pestanas" role="tablist">
+            <button type="button" class="chip activo" data-tab="lista" role="tab">Empleados</button>
+            <button type="button" class="chip" data-tab="dia" role="tab">Asistencia del día</button>
+            <button type="button" class="chip" data-tab="mes" role="tab">Resumen mensual</button>
+          </div>
+        </div>
+        <div id="emp-contenido"></div>
       </section>
 
       <!-- ============ USUARIOS (administrador) ============ -->
@@ -244,7 +411,7 @@
               <thead>
                 <tr>
                   <th>Nombre completo</th><th>Usuario</th><th>Rol</th><th>Estado</th>
-                  <th>Último ingreso</th><th>Acciones</th>
+                  <th>Último acceso</th><th>Acciones</th>
                 </tr>
               </thead>
               <tbody></tbody>
@@ -252,7 +419,9 @@
           </div>
           <p class="nota">El <strong>Administrador</strong> entra al panel de administración (productos, ventas, cajas,
             reportes, usuarios y configuración). Las <strong>Cajeras</strong> entran solo al punto de venta: vender,
-            abrir/cerrar su propia caja y ver sus ventas del día.</p>
+            abrir/cerrar su propia caja y ver sus ventas del día.<br>
+            Por seguridad, una cuenta se bloquea 5 minutos después de 5 contraseñas incorrectas seguidas
+            (puede desbloquearla antes con el botón "Desbloquear").</p>
         </div>
       </section>
 
@@ -273,7 +442,7 @@
 
           <div class="panel">
             <h2>Respaldo de datos</h2>
-            <p>Descargue una copia de todos los datos (productos, ventas, cajas, usuarios y configuración) en un archivo JSON,
+            <p>Descargue una copia de todos los datos (productos, ventas, cajas, clientes, empleados, usuarios y configuración) en un archivo JSON,
                o restaure una copia guardada anteriormente.</p>
             <div class="acciones-col">
               <button type="button" class="btn primario" id="config-exportar">⬇ Exportar respaldo (JSON)</button>
@@ -281,8 +450,8 @@
               <input type="file" id="config-importar" accept="application/json,.json" hidden>
             </div>
             <h2 class="separado">Zona de peligro</h2>
-            <p>Borra productos, ventas, cajas y configuración guardados en este navegador. Las cuentas de usuario
-               se conservan. Esta acción no se puede deshacer.</p>
+            <p>Borra productos, categorías, ventas, cajas, clientes, empleados, movimientos y configuración. Las cuentas
+               de usuario se conservan. Esta acción no se puede deshacer.</p>
             <div class="acciones-col">
               <button type="button" class="btn peligro" id="config-reiniciar">Reiniciar datos</button>
             </div>
@@ -308,6 +477,8 @@
   <script src="js/utils.js"></script>
   <script src="js/sha256.js"></script>
   <script src="js/store.js"></script>
+  <script src="js/persistencia.js"></script>
+  <script src="js/xlsx.js"></script>
   <script src="js/auth.js"></script>
   <script src="js/ticket.js"></script>
   <script src="js/pos.js"></script>
@@ -317,6 +488,11 @@
   <script src="js/reportes.js"></script>
   <script src="js/config.js"></script>
   <script src="js/usuarios.js"></script>
+  <script src="js/categorias.js"></script>
+  <script src="js/inventario.js"></script>
+  <script src="js/movimientos.js"></script>
+  <script src="js/clientes.js"></script>
+  <script src="js/empleados.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

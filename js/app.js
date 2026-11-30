@@ -6,8 +6,14 @@ var App = (function () {
     venta: POS,
     misventas: MisVentas,
     productos: Productos,
+    categorias: Categorias,
+    ingresos: Ingresos,
+    auditoria: Auditoria,
     ventas: Ventas,
     caja: Caja,
+    movimientos: Movimientos,
+    clientes: Clientes,
+    empleados: Empleados,
     reportes: Reportes,
     usuarios: Usuarios,
     config: Config
@@ -226,7 +232,8 @@ var App = (function () {
       var b = U.$('#pos-buscar');
       b.focus();
       b.select();
-    } else if (ev.key === 'F9' && cajero) {
+    } else if ((ev.key === 'F1' || ev.key === 'F9') && cajero) {
+      // F1 = Cobrar (como en MICROMARK); F9 se mantiene por costumbre
       ev.preventDefault();
       if (U.modalAbierto()) return;
       if (actual !== 'venta') { ir('venta'); return; }
@@ -234,6 +241,9 @@ var App = (function () {
     } else if (ev.key === 'Escape' && U.modalAbierto()) {
       ev.preventDefault();
       U.cerrarModal();
+    } else if (cajero && actual === 'venta' && !U.modalAbierto()) {
+      // Supr = quitar ítem elegido, Esc = limpiar todo, ↑/↓ = elegir ítem del carrito
+      if (POS.tecla(ev)) ev.preventDefault();
     }
   }
 
@@ -241,6 +251,12 @@ var App = (function () {
     DB.cargar();
     POS.iniciar();
     Productos.iniciar();
+    Categorias.iniciar();
+    Ingresos.iniciar();
+    Auditoria.iniciar();
+    Movimientos.iniciar();
+    Clientes.iniciar();
+    Empleados.iniciar();
     Ventas.iniciar();
     Reportes.iniciar();
     Config.iniciar();
@@ -271,4 +287,5 @@ var App = (function () {
   };
 })();
 
-document.addEventListener('DOMContentLoaded', App.iniciar);
+// Con el lanzador de escritorio (http://127.0.0.1) primero se leen los datos guardados en archivo.
+document.addEventListener('DOMContentLoaded', function () { Persistencia.iniciar(App.iniciar); });

@@ -6,6 +6,8 @@ var POS = (function () {
   var metodo = 'efectivo';
   var categoria = '';
   var resaltado = 0;
+  var seleccionado = null; // productoId del ítem elegido en el carrito (Supr lo quita)
+  var clienteId = '';
   var LIMITE_GRILLA = 60;
 
   function e(s) { return U.esc(s); }
@@ -49,10 +51,27 @@ var POS = (function () {
       return '<button type="button" class="' + clases.join(' ') + '" data-id="' + e(p.id) + '">' +
         '<span class="prod-nombre">' + e(p.nombre) + '</span>' +
         '<span class="prod-precio">' + e(U.fmt(p.precioVenta)) + '</span>' +
-        '<span class="prod-stock">Stock: ' + e(U.fmtCant(p.stock)) + '</span>' +
+        '<span class="prod-stock">Stock: ' + e(U.fmtCant(p.stock)) + (p.ubicacion ? ' · ' + e(p.ubicacion) : '') + '</span>' +
         '</button>';
     }).join('') + (lista.length > LIMITE_GRILLA
       ? '<p class="vacio">Mostrando ' + LIMITE_GRILLA + ' de ' + lista.length + ' productos. Refine la búsqueda.</p>' : '');
+  }
+
+  /* ---------- Cliente ---------- */
+  function clienteActual() {
+    var c = clienteId ? DB.cliente(clienteId) : null;
+    return c && c.activo ? c : null;
+  }
+
+  function renderClientes() {
+    var sel = U.$('#pos-cliente');
+    var lista = DB.clientesActivos();
+    if (clienteId && !clienteActual()) clienteId = '';
+    sel.innerHTML = '<option value="">' + e(DB.CONSUMIDOR_FINAL) + '</option>' +
+      lista.map(function (c) {
+        return '<option value="' + e(c.id) + '">' + e(DB.nombreCliente(c)) + ' · ' + e(c.documento) + '</option>';
+      }).join('');
+    sel.value = clienteId;
   }
 
   /* ---------- Carrito ---------- */
@@ -78,6 +97,7 @@ var POS = (function () {
     } else {
       carrito.unshift({ productoId: id, cantidad: nueva });
     }
+    seleccionado = id;
     renderCarrito();
   }
 
@@ -99,15 +119,58 @@ var POS = (function () {
   }
 
   function quitar(id) {
-    carrito = carrito.filter(function (it) { return it.productoId !== id; });
+    var i = carrito.findIndex(function (it) { return it.productoId === id; });
+    if (i < 0) return;
+    carrito.splice(i, 1);
+    // Queda elegido el ítem siguiente (o el anterior si era el último)
+    var sig = carrito[i] || carrito[i - 1];
+    seleccionado = sig ? sig.productoId : null;
     renderCarrito();
+  }
+
+  /** Quita el ítem elegido del carrito (tecla Supr). */
+  function quitarSeleccionado() {
+    if (!carrito.length) return;
+    if (!seleccionado || !enCarrito(seleccionado)) seleccionado = carrito[0].productoId;
+    var p = DB.producto(seleccionado);
+    quitar(seleccionado);
+    if (p) U.toast('Quitado: ' + p.nombre);
+  }
+
+  /** Mueve la selección del carrito (+1 abajo, -1 arriba). */
+  function moverSeleccion(paso) {
+    if (!carrito.length) return;
+    var i = carrito.findIndex(function (it) { return it.productoId === seleccionado; });
+    i = i < 0 ? 0 : (i + paso + carrito.length) % carrito.length;
+    seleccionado = carrito[i].productoId;
+    renderCarrito();
+    var el = U.$('#pos-carrito .item.seleccionado');
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
   }
 
   function vaciar() {
     carrito = [];
+    seleccionado = null;
+    clienteId = '';
+    U.$('#pos-cliente').value = '';
     U.$('#pos-descuento').value = '';
     U.$('#pos-recibido').value = '';
+    if (metodo === 'credito') fijarMetodo('efectivo');
     renderCarrito();
+  }
+
+  /** Limpia todo (tecla Esc), con confirmación si el carrito tiene productos. */
+  function limpiarTodo() {
+    if (!carrito.length) {
+      U.$('#pos-buscar').value = '';
+      renderProductos();
+      return;
+    }
+    if (!confirm('¿Limpiar todo el carrito? Se quitarán ' + carrito.length + ' producto(s).')) return;
+    vaciar();
+    U.$('#pos-buscar').value = '';
+    renderProductos();
+    U.$('#pos-buscar').focus();
   }
 
   /** Calcula subtotal, descuento y total del carrito actual. */
@@ -130,14 +193,16 @@ var POS = (function () {
   function renderCarrito() {
     // Limpiar productos que ya no existen
     carrito = carrito.filter(function (it) { return DB.producto(it.productoId); });
+    if (seleccionado && !enCarrito(seleccionado)) seleccionado = carrito.length ? carrito[0].productoId : null;
     var cont = U.$('#pos-carrito');
     if (!carrito.length) {
       cont.innerHTML = '<p class="vacio">El carrito está vacío.<br><small>Escanee un código o haga clic en un producto.</small></p>';
     } else {
       cont.innerHTML = carrito.map(function (it) {
         var p = DB.producto(it.productoId);
-        return '<div class="item" data-id="' + e(p.id) + '">' +
-          '<div class="item-info"><span class="item-nombre">' + e(p.nombre) + '</span>' +
+        var sel = it.productoId === seleccionado;
+        return '<div class="item' + (sel ? ' seleccionado' : '') + '" data-id="' + e(p.id) + '"' + (sel ? ' aria-selected="true"' : '') + '>' +
+          '<div class="item-info"><span class="item-nombre" title="' + e(p.nombre) + '">' + e(p.nombre) + '</span>' +
           '<span class="item-precio">' + e(U.fmt(p.precioVenta)) + ' c/u</span></div>' +
           '<div class="item-cant">' +
           '<button type="button" class="btn-cant" data-acc="menos" aria-label="Disminuir">−</button>' +
@@ -149,24 +214,51 @@ var POS = (function () {
           '</div>';
       }).join('');
     }
+    U.$('#pos-quitar').disabled = !carrito.length;
+    U.$('#pos-vaciar').disabled = !carrito.length;
     renderTotales();
   }
 
   function renderTotales() {
     var t = calcular();
+    U.$('#pos-factura').textContent = 'Factura N° ' + String(DB.proximoNumero()).padStart(6, '0');
     U.$('#pos-subtotal').textContent = U.fmt(t.subtotal);
     U.$('#pos-total').textContent = U.fmt(t.total);
     var cambio = U.$('#pos-cambio');
     cambio.textContent = U.fmt(t.cambio);
     cambio.classList.toggle('negativo', t.cambio < 0);
     U.$('#pos-efectivo').hidden = metodo !== 'efectivo';
-    U.$('#pos-cobrar').disabled = !carrito.length;
-    U.$('#pos-cobrar').textContent = carrito.length ? 'Cobrar ' + U.fmt(t.total) + ' (F9)' : 'Cobrar (F9)';
+
+    // Información de crédito del cliente
+    var infoCred = U.$('#pos-credito');
+    var cli = clienteActual();
+    var creditoOk = true;
+    if (metodo === 'credito') {
+      infoCred.hidden = false;
+      if (!cli) {
+        creditoOk = false;
+        infoCred.className = 'info-credito error';
+        infoCred.textContent = 'Para vender a crédito elija un cliente registrado.';
+      } else {
+        var disp = DB.creditoDisponible(cli);
+        creditoOk = t.total <= disp;
+        infoCred.className = 'info-credito' + (creditoOk ? '' : ' error');
+        infoCred.textContent = 'Crédito de ' + DB.nombreCliente(cli) + ': disponible ' + U.fmt(disp) +
+          ' (límite ' + U.fmt(cli.limiteCredito) + ', deuda ' + U.fmt(cli.creditoUsado) + ')' +
+          (creditoOk ? '' : ' — el total supera el crédito disponible.');
+      }
+    } else {
+      infoCred.hidden = true;
+    }
+
+    var btn = U.$('#pos-cobrar');
+    btn.disabled = !carrito.length || !creditoOk;
+    btn.textContent = carrito.length ? 'COBRAR ' + U.fmt(t.total) + ' (F1)' : 'COBRAR (F1)';
     var aviso = U.$('#pos-aviso-caja');
     var cajaAbierta = !!DB.cajaAbierta();
     aviso.hidden = cajaAbierta;
     aviso.innerHTML = 'Su caja está cerrada. Debe abrirla antes de vender. <a href="#caja">Abrir caja</a>';
-    if (!cajaAbierta) U.$('#pos-cobrar').disabled = true;
+    if (!cajaAbierta) btn.disabled = true;
   }
 
   function renderBilletes() {
@@ -198,19 +290,21 @@ var POS = (function () {
     var venta;
     try {
       venta = DB.registrarVenta(carrito.slice(), {
-        metodo: metodo, descuento: t.descuento, recibido: t.recibido
+        metodo: metodo, descuento: t.descuento, recibido: t.recibido, clienteId: clienteActual() ? clienteId : null
       });
     } catch (err) {
       U.toast(err.message, 'error');
       return;
     }
     carrito = [];
+    seleccionado = null;
+    clienteId = '';
     U.$('#pos-descuento').value = '';
     U.$('#pos-recibido').value = '';
     fijarMetodo('efectivo');
     refrescar();
     App.actualizarEstado();
-    U.toast('Venta N° ' + Ticket.numero(venta) + ' registrada.', 'ok');
+    U.toast('Factura N° ' + Ticket.numero(venta) + ' registrada.', 'ok');
     var titulo = 'Venta registrada' + (venta.metodo === 'efectivo' ? ' — Cambio: ' + U.fmt(venta.cambio) : '');
     U.modal({
       titulo: titulo,
@@ -258,6 +352,39 @@ var POS = (function () {
     input.focus();
   }
 
+  /** ¿El foco está en un campo de texto con contenido (donde Supr/flechas deben editar el texto)? */
+  function editandoTexto() {
+    var a = document.activeElement;
+    if (!a) return false;
+    if (a.tagName === 'SELECT' || a.tagName === 'TEXTAREA') return true;
+    if (a.tagName !== 'INPUT') return false;
+    if (a.id === 'pos-buscar') return a.value !== '';
+    return true;
+  }
+
+  /**
+   * Atajos propios de la pantalla de venta (llamado desde App con la vista Venta activa y sin modal).
+   * Devuelve true si atendió la tecla.
+   */
+  function tecla(ev) {
+    if (ev.key === 'Delete') {
+      if (editandoTexto()) return false;
+      quitarSeleccionado();
+      return true;
+    }
+    if (ev.key === 'Escape') {
+      if (ev.defaultPrevented) return false;
+      limpiarTodo();
+      return true;
+    }
+    if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && !editandoTexto()) {
+      if (!carrito.length) return false;
+      moverSeleccion(ev.key === 'ArrowDown' ? 1 : -1);
+      return true;
+    }
+    return false;
+  }
+
   function iniciar() {
     var buscar = U.$('#pos-buscar');
     buscar.addEventListener('input', function () { resaltado = 0; renderProductos(); });
@@ -265,13 +392,15 @@ var POS = (function () {
       if (ev.key === 'Enter') {
         ev.preventDefault();
         procesarEnter();
-      } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      } else if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && buscar.value.trim() !== '') {
         var n = Math.min(filtrados().length, LIMITE_GRILLA);
         if (!n) return;
         ev.preventDefault();
         resaltado = (resaltado + (ev.key === 'ArrowDown' ? 1 : -1) + n) % n;
         renderProductos();
-      } else if (ev.key === 'Escape') {
+      } else if (ev.key === 'Escape' && buscar.value !== '') {
+        // Primer Esc: limpia la búsqueda. Con la búsqueda vacía, Esc limpia el carrito.
+        ev.preventDefault();
         buscar.value = '';
         renderProductos();
       }
@@ -293,11 +422,18 @@ var POS = (function () {
 
     var cont = U.$('#pos-carrito');
     cont.addEventListener('click', function (ev) {
+      var fila = ev.target.closest('.item');
+      if (!fila) return;
+      var id = fila.getAttribute('data-id');
       var b = ev.target.closest('[data-acc]');
-      if (!b) return;
-      var id = b.closest('.item').getAttribute('data-id');
+      if (!b) {
+        // Clic en la fila: elegirla
+        if (seleccionado !== id) { seleccionado = id; renderCarrito(); }
+        return;
+      }
       var it = enCarrito(id);
       if (!it) return;
+      seleccionado = id;
       var acc = b.getAttribute('data-acc');
       if (acc === 'mas') agregar(id, 1);
       else if (acc === 'menos') fijarCantidad(id, U.r3(it.cantidad - 1));
@@ -306,6 +442,7 @@ var POS = (function () {
     cont.addEventListener('change', function (ev) {
       if (!ev.target.classList.contains('input-cant')) return;
       var id = ev.target.closest('.item').getAttribute('data-id');
+      seleccionado = id;
       fijarCantidad(id, U.num(ev.target.value));
     });
     cont.addEventListener('keydown', function (ev) {
@@ -315,9 +452,11 @@ var POS = (function () {
       }
     });
 
-    U.$('#pos-vaciar').addEventListener('click', function () {
-      if (!carrito.length) return;
-      if (confirm('¿Vaciar el carrito?')) vaciar();
+    U.$('#pos-quitar').addEventListener('click', quitarSeleccionado);
+    U.$('#pos-vaciar').addEventListener('click', limpiarTodo);
+    U.$('#pos-cliente').addEventListener('change', function () {
+      clienteId = U.$('#pos-cliente').value;
+      renderTotales();
     });
     U.$('#pos-descuento').addEventListener('input', renderTotales);
     U.$('#pos-descuento-tipo').addEventListener('change', renderTotales);
@@ -342,6 +481,7 @@ var POS = (function () {
     renderBilletes();
     renderCategorias();
     renderProductos();
+    renderClientes();
     renderCarrito();
   }
 
@@ -353,16 +493,18 @@ var POS = (function () {
   /** Vacía el carrito sin preguntar (al cerrar sesión). */
   function limpiar() {
     carrito = [];
+    seleccionado = null;
+    clienteId = '';
     U.$('#pos-descuento').value = '';
     U.$('#pos-recibido').value = '';
     U.$('#pos-buscar').value = '';
-    metodo = 'efectivo';
+    fijarMetodo('efectivo');
   }
 
   function tieneItems() { return carrito.length > 0; }
 
   return {
     iniciar: iniciar, mostrar: mostrar, cobrar: cobrar, refrescar: refrescar,
-    limpiar: limpiar, tieneItems: tieneItems
+    limpiar: limpiar, tieneItems: tieneItems, tecla: tecla
   };
 })();

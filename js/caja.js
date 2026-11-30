@@ -1,18 +1,32 @@
-/* Caja: apertura con monto inicial y cierre con arqueo. */
+/* Caja: apertura con monto inicial y cierre de turno (arqueo) con resumen imprimible y exportable a Excel. */
 'use strict';
 
 var Caja = (function () {
   function e(s) { return U.esc(s); }
 
   function tablaResumen(montoInicial, r) {
+    var m = r.metodos || {};
     return '<table class="tabla compacta resumen-caja"><tbody>' +
       '<tr><td>Monto inicial</td><td class="num">' + e(U.fmt(montoInicial)) + '</td></tr>' +
-      '<tr><td>Ventas en efectivo</td><td class="num">' + e(U.fmt(r.metodos.efectivo || 0)) + '</td></tr>' +
-      '<tr><td>Ventas por QR</td><td class="num">' + e(U.fmt(r.metodos.qr || 0)) + '</td></tr>' +
-      '<tr><td>Ventas con tarjeta</td><td class="num">' + e(U.fmt(r.metodos.tarjeta || 0)) + '</td></tr>' +
+      '<tr><td>Ventas en efectivo</td><td class="num">' + e(U.fmt(m.efectivo || 0)) + '</td></tr>' +
+      '<tr><td>Ventas por QR</td><td class="num">' + e(U.fmt(m.qr || 0)) + '</td></tr>' +
+      '<tr><td>Ventas con tarjeta</td><td class="num">' + e(U.fmt(m.tarjeta || 0)) + '</td></tr>' +
+      '<tr><td>Ventas a crédito</td><td class="num">' + e(U.fmt(m.credito || 0)) + '</td></tr>' +
+      (r.movIngresos ? '<tr><td>Otros ingresos en efectivo</td><td class="num">' + e(U.fmt(r.movIngresos)) + '</td></tr>' : '') +
+      (r.movEgresos ? '<tr><td>Egresos en efectivo</td><td class="num">-' + e(U.fmt(r.movEgresos)) + '</td></tr>' : '') +
       '<tr class="destacada"><td>Total vendido (' + e(r.cantidad) + ' ventas)</td><td class="num">' + e(U.fmt(r.total)) + '</td></tr>' +
       '<tr class="destacada"><td>Efectivo esperado en caja</td><td class="num">' + e(U.fmt(r.esperado)) + '</td></tr>' +
       '</tbody></table>';
+  }
+
+  function tablaProductos(r) {
+    var prods = r.productos || [];
+    if (!prods.length) return '<p class="vacio">No se vendieron productos en este turno.</p>';
+    return '<table class="tabla compacta tabla-productos-turno"><thead><tr><th>Producto</th><th class="num">Cant.</th>' +
+      '<th class="num">Importe</th></tr></thead><tbody>' +
+      prods.map(function (p) {
+        return '<tr><td>' + e(p.nombre) + '</td><td class="num">' + e(U.fmtCant(p.cantidad)) + '</td><td class="num">' + e(U.fmt(p.importe)) + '</td></tr>';
+      }).join('') + '</tbody></table>';
   }
 
   function render() {
@@ -43,7 +57,8 @@ var Caja = (function () {
             '<td class="num">' + e(U.fmt(c.esperado)) + '</td>' +
             '<td class="num">' + e(U.fmt(c.contado)) + '</td>' +
             '<td class="num ' + claseDif(c.diferencia) + '">' + e(U.fmt(c.diferencia)) + '</td>' +
-            '<td><button type="button" class="btn btn-chico" data-acc="ver">Ver</button></td></tr>';
+            '<td class="acciones-fila"><button type="button" class="btn btn-chico" data-acc="ver">Ver</button>' +
+            '<button type="button" class="btn btn-chico" data-acc="excel">⬇ Excel</button></td></tr>';
         }).join('') + '</tbody></table></div>';
     }
     html += '</div>';
@@ -62,8 +77,8 @@ var Caja = (function () {
       });
     }
     var fCerrar = U.$('#caja-cerrar', cont);
-    if (fCerrar) prepararCierre(fCerrar, DB.cajaAbierta(u.id), function (c) {
-      U.toast('Caja cerrada.');
+    if (fCerrar) prepararCierre(fCerrar, DB.cajaAbierta(u.id), true, function (c) {
+      U.toast('Turno cerrado.');
       render();
       App.actualizarEstado();
       verCierre(c);
@@ -83,15 +98,17 @@ var Caja = (function () {
     var hist = U.$('#caja-historial');
     if (hist) {
       hist.addEventListener('click', function (ev) {
-        var b = ev.target.closest('[data-acc="ver"]');
+        var b = ev.target.closest('[data-acc]');
         if (!b) return;
         var c = DB.caja(b.closest('tr').getAttribute('data-id'));
-        if (c) verCierre(c);
+        if (!c) return;
+        if (b.getAttribute('data-acc') === 'excel') exportarTurno(c);
+        else verCierre(c);
       });
     }
   }
 
-  /** Panel de la cajera: abrir su caja o ver el turno y cerrarla. */
+  /** Panel de la cajera: abrir su caja o ver el turno y cerrarlo. */
   function htmlMiCaja(u) {
     var abierta = DB.cajaAbierta(u.id);
     if (!abierta) {
@@ -104,25 +121,29 @@ var Caja = (function () {
         '<button type="submit" class="btn primario">Abrir caja</button>' +
         '</form></div>';
     }
+    var r = DB.resumenCaja(abierta);
     return '<div class="panel caja-panel">' +
       '<h2>Caja abierta <span class="badge ok">desde ' + e(U.fmtFecha(abierta.apertura)) + '</span></h2>' +
       (abierta.nota ? '<p>Nota: ' + e(abierta.nota) + '</p>' : '') +
-      tablaResumen(abierta.montoInicial, DB.resumenCaja(abierta)) +
-      '<h2 class="separado">Cerrar caja (arqueo)</h2>' +
-      formCierre() + '</div>';
+      '<div class="caja-columnas"><div>' + tablaResumen(abierta.montoInicial, r) + '</div>' +
+      '<div><h3 class="sub">Productos vendidos en el turno</h3>' + tablaProductos(r) + '</div></div>' +
+      '<h2 class="separado">Cerrar turno (arqueo)</h2>' +
+      '<p class="nota">Cuente el efectivo de la caja, escríbalo y confirme con su contraseña.</p>' +
+      formCierre(true) + '</div>';
   }
 
-  function formCierre() {
+  function formCierre(conClave) {
     return '<form id="caja-cerrar" class="form-linea" autocomplete="off">' +
       '<label>Efectivo contado (' + e(U.moneda()) + ') <input type="text" inputmode="decimal" name="contado" id="caja-contado" required></label>' +
       '<label>Observaciones <input type="text" name="nota" maxlength="120"></label>' +
+      (conClave ? '<label>Su contraseña <input type="password" name="clave" id="caja-clave" autocomplete="current-password"></label>' : '') +
       '<div class="diferencia" id="caja-diferencia">Diferencia: —</div>' +
-      '<button type="submit" class="btn peligro">Cerrar caja</button>' +
+      '<button type="submit" class="btn peligro">' + (conClave ? 'Cerrar turno' : 'Cerrar caja') + '</button>' +
       '</form>';
   }
 
-  /** Conecta el formulario de cierre (cálculo de diferencia y envío). */
-  function prepararCierre(form, caja, alCerrar) {
+  /** Conecta el formulario de cierre (cálculo de diferencia, confirmaciones y envío). */
+  function prepararCierre(form, caja, conClave, alCerrar) {
     var r = DB.resumenCaja(caja);
     form.contado.addEventListener('input', function () {
       var txt = form.contado.value.trim();
@@ -135,11 +156,21 @@ var Caja = (function () {
     form.addEventListener('submit', function (ev) {
       ev.preventDefault();
       if (!form.contado.value.trim()) { U.toast('Ingrese el efectivo contado.', 'error'); return; }
-      if (!confirm('¿Cerrar la caja? Después no se podrán anular las ventas de este turno.')) return;
+      if (conClave && !form.clave.value) { U.toast('Escriba su contraseña para cerrar el turno.', 'error'); form.clave.focus(); return; }
+      var res = DB.resumenCaja(caja);
+      if (res.cantidad === 0) {
+        if (!confirm('No hay ventas. ¿Cerrar turno igualmente?')) return;
+      } else if (!confirm('¿Cerrar el turno? Después no se podrán anular las ventas de este turno.')) {
+        return;
+      }
       var c;
       try {
-        c = DB.cerrarCaja(caja.id, form.contado.value, form.nota.value);
-      } catch (err) { U.toast(err.message, 'error'); return; }
+        c = DB.cerrarCaja(caja.id, form.contado.value, form.nota.value, conClave ? form.clave.value : undefined);
+      } catch (err) {
+        U.toast(err.message, 'error');
+        if (conClave) { form.clave.value = ''; form.clave.focus(); }
+        return;
+      }
       alCerrar(c);
     });
   }
@@ -165,17 +196,19 @@ var Caja = (function () {
             '<td class="acciones-fila"><button type="button" class="btn btn-chico" data-acc="ver">Ver</button>' +
             '<button type="button" class="btn btn-chico peligro" data-acc="cerrar">Cerrar caja</button></td></tr>';
         }).join('') + '</tbody></table></div>' +
-        '<p class="nota">Normalmente cada cajera cierra su caja al terminar su turno. Use "Cerrar caja" solo si alguna quedó abierta.</p>';
+        '<p class="nota">Normalmente cada cajera cierra su turno con su contraseña. Use "Cerrar caja" solo si alguna quedó abierta.</p>';
     }
     return html + '</div>';
   }
 
   function verAbierta(c) {
+    var r = DB.resumenCaja(c);
     U.modal({
       titulo: 'Caja abierta de ' + (c.usuarioNombre || '(sin usuario)'),
-      ancho: '520px',
+      ancho: '560px',
       html: '<p>Apertura: <strong>' + e(U.fmtFecha(c.apertura)) + '</strong></p>' +
-        (c.nota ? '<p>Nota: ' + e(c.nota) + '</p>' : '') + tablaResumen(c.montoInicial, DB.resumenCaja(c)),
+        (c.nota ? '<p>Nota: ' + e(c.nota) + '</p>' : '') + tablaResumen(c.montoInicial, r) +
+        '<h3 class="sub">Productos vendidos</h3>' + tablaProductos(r),
       botones: [{ texto: 'Cerrar' }]
     });
   }
@@ -184,18 +217,18 @@ var Caja = (function () {
     U.modal({
       titulo: 'Cerrar la caja de ' + (c.usuarioNombre || '(sin usuario)'),
       ancho: '560px',
-      html: tablaResumen(c.montoInicial, DB.resumenCaja(c)) + formCierre(),
+      html: tablaResumen(c.montoInicial, DB.resumenCaja(c)) + formCierre(false),
       alAbrir: function (caja) {
         var form = U.$('form', caja);
-        prepararCierre(form, c, function (cerrada) {
+        // El modal genérico intercepta el submit; se reemplaza por el del cierre
+        form.onsubmit = null;
+        prepararCierre(form, c, false, function (cerrada) {
           U.cerrarModal(true);
           U.toast('Caja cerrada.');
           render();
           App.actualizarEstado();
           verCierre(cerrada);
         });
-        // El modal genérico intercepta el submit; se reemplaza por el del cierre
-        form.onsubmit = null;
       },
       botones: [{ texto: 'Cancelar' }]
     });
@@ -203,33 +236,45 @@ var Caja = (function () {
 
   function claseDif(d) { return d === 0 ? 'txt-ok' : d > 0 ? 'txt-aviso' : 'txt-peligro'; }
 
-  function htmlCierre(c) {
+  /** Resumen guardado del turno (compatible con cierres de versiones anteriores, sin productos). */
+  function resumenDe(c) {
     var r = c.resumen || { cantidad: 0, metodos: {}, total: 0, esperado: c.esperado };
-    return '<div><p>Cajera: <strong>' + e(c.usuarioNombre || '—') + '</strong><br>' +
+    if (!r.productos) {
+      r = Object.assign({}, r, {
+        productos: DB.agruparProductos(DB.data.ventas.filter(function (v) { return v.cajaId === c.id && !v.anulada; }))
+      });
+    }
+    return r;
+  }
+
+  function htmlCierre(c) {
+    var r = resumenDe(c);
+    return '<div class="resumen-turno"><p>Cajera: <strong>' + e(c.usuarioNombre || '—') + '</strong><br>' +
       'Apertura: <strong>' + e(U.fmtFecha(c.apertura)) + '</strong><br>' +
       'Cierre: <strong>' + e(U.fmtFecha(c.cierre)) + '</strong>' +
       (c.cerradoPorNombre ? '<br>Cerrada por: <strong>' + e(c.cerradoPorNombre) + '</strong>' : '') + '</p>' +
       tablaResumen(c.montoInicial, r) +
       '<table class="tabla compacta resumen-caja"><tbody>' +
+      '<tr><td>Efectivo esperado</td><td class="num">' + e(U.fmt(c.esperado)) + '</td></tr>' +
       '<tr><td>Efectivo contado</td><td class="num">' + e(U.fmt(c.contado)) + '</td></tr>' +
       '<tr class="destacada"><td>Diferencia</td><td class="num ' + claseDif(c.diferencia) + '">' + e(U.fmt(c.diferencia)) + '</td></tr>' +
       '</tbody></table>' +
-      (c.notaCierre ? '<p>Observaciones: ' + e(c.notaCierre) + '</p>' : '') + '</div>';
+      (c.notaCierre ? '<p>Observaciones: ' + e(c.notaCierre) + '</p>' : '') +
+      '<h3 class="sub">Productos vendidos</h3>' + tablaProductos(r) + '</div>';
   }
 
   function verCierre(c) {
     U.modal({
-      titulo: 'Resumen de cierre de caja',
-      ancho: '520px',
+      titulo: 'Resumen de cierre de turno',
+      ancho: '560px',
       html: htmlCierre(c),
       botones: [
         { texto: 'Cerrar' },
+        { texto: '⬇ Excel', accion: function () { exportarTurno(c); return false; } },
         {
           texto: '🖨 Imprimir', clase: 'primario', accion: function () {
-            var area = U.$('#area-impresion');
-            area.innerHTML = '<div class="ticket"><div class="t-centro t-titulo">' + e(DB.data.config.nombre) + '</div>' +
-              '<div class="t-centro">CIERRE DE CAJA</div><div class="t-linea"></div>' + htmlCierre(c) + '</div>';
-            setTimeout(function () { window.print(); }, 50);
+            Ticket.imprimirHtml('<div class="ticket"><div class="t-centro t-titulo">' + e(DB.data.config.nombre) + '</div>' +
+              '<div class="t-centro">CIERRE DE TURNO</div><div class="t-linea"></div>' + htmlCierre(c) + '</div>');
             return false;
           }
         }
@@ -237,5 +282,54 @@ var Caja = (function () {
     });
   }
 
-  return { mostrar: render };
+  /** Exporta el resumen del turno a Excel: hojas Resumen, Productos y Ventas. */
+  function exportarTurno(c) {
+    var r = resumenDe(c);
+    var m = r.metodos || {};
+    var ventas = DB.data.ventas.filter(function (v) { return v.cajaId === c.id; })
+      .sort(function (a, b) { return a.numero - b.numero; });
+    var M = function (n) { return XLSX.monto(n || 0); };
+    XLSX.descargar('turno-' + (c.usuarioNombre || 'caja') + '-' + (c.cierre || c.apertura).slice(0, 10), [
+      {
+        nombre: 'Resumen',
+        filas: [
+          ['Concepto', 'Valor'],
+          ['Negocio', DB.data.config.nombre],
+          ['Cajera', c.usuarioNombre || ''],
+          ['Apertura', U.fmtFecha(c.apertura)],
+          ['Cierre', c.cierre ? U.fmtFecha(c.cierre) : '(abierta)'],
+          ['Cerrada por', c.cerradoPorNombre || ''],
+          ['N° de ventas', r.cantidad],
+          ['Ventas anuladas', r.anuladas || 0],
+          ['Monto inicial', M(c.montoInicial)],
+          ['Ventas en efectivo', M(m.efectivo)],
+          ['Ventas por QR', M(m.qr)],
+          ['Ventas con tarjeta', M(m.tarjeta)],
+          ['Ventas a crédito', M(m.credito)],
+          ['Otros ingresos en efectivo', M(r.movIngresos)],
+          ['Egresos en efectivo', M(r.movEgresos)],
+          ['Total vendido', M(r.total)],
+          ['Efectivo esperado', M(c.esperado !== undefined ? c.esperado : r.esperado)],
+          ['Efectivo contado', c.contado !== undefined ? M(c.contado) : ''],
+          ['Diferencia', c.diferencia !== undefined ? M(c.diferencia) : ''],
+          ['Observaciones', c.notaCierre || '']
+        ]
+      },
+      {
+        nombre: 'Productos vendidos', moneda: [3],
+        filas: [['Código', 'Producto', 'Cantidad', 'Importe']].concat((r.productos || []).map(function (p) {
+          return [p.codigo, p.nombre, p.cantidad, p.importe];
+        }))
+      },
+      {
+        nombre: 'Ventas', moneda: [5],
+        filas: [['Factura N°', 'Fecha', 'Cliente', 'Método', 'Estado', 'Total']].concat(ventas.map(function (v) {
+          return [Ticket.numero(v), U.fmtFecha(v.fecha), v.clienteNombre || 'Consumidor Final', Ticket.nombreMetodo(v.metodo),
+            v.anulada ? 'Anulada' : 'Válida', v.total];
+        }))
+      }
+    ]);
+  }
+
+  return { mostrar: render, exportarTurno: exportarTurno };
 })();

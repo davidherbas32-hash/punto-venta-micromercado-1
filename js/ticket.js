@@ -2,7 +2,7 @@
 'use strict';
 
 var Ticket = (function () {
-  var NOMBRES_METODO = { efectivo: 'Efectivo', qr: 'QR', tarjeta: 'Tarjeta' };
+  var NOMBRES_METODO = { efectivo: 'Efectivo', qr: 'QR', tarjeta: 'Tarjeta', credito: 'Crédito' };
 
   function nombreMetodo(m) { return NOMBRES_METODO[m] || m; }
 
@@ -23,8 +23,10 @@ var Ticket = (function () {
       (c.telefono ? '<div class="t-centro">Tel.: ' + e(c.telefono) + '</div>' : '') +
       (c.nit ? '<div class="t-centro">NIT: ' + e(c.nit) + '</div>' : '') +
       '<div class="t-linea"></div>' +
-      '<div>Ticket N°: ' + e(numero(v)) + '</div>' +
+      '<div>Factura N°: ' + e(numero(v)) + '</div>' +
       '<div>Fecha: ' + e(U.fmtFecha(v.fecha)) + '</div>' +
+      '<div>Cliente: ' + e(v.clienteNombre || 'Consumidor Final') + '</div>' +
+      (v.clienteDocumento ? '<div>CI/NIT: ' + e(v.clienteDocumento) + '</div>' : '') +
       (v.usuarioNombre ? '<div>Atendido por: ' + e(v.usuarioNombre) + '</div>' : '') +
       (v.anulada ? '<div class="t-centro t-anulada">*** VENTA ANULADA ***</div>' : '') +
       '<div class="t-linea"></div>' +
@@ -39,6 +41,7 @@ var Ticket = (function () {
         ? '<tr><td>Recibido</td><td class="t-der">' + e(U.fmt(v.recibido)) + '</td></tr>' +
           '<tr><td>Cambio</td><td class="t-der">' + e(U.fmt(v.cambio)) + '</td></tr>'
         : '') +
+      (v.metodo === 'credito' ? '<tr><td colspan="2">Venta a crédito: el saldo se suma a la cuenta del cliente.</td></tr>' : '') +
       '</tbody></table>' +
       '<div class="t-linea"></div>' +
       (c.mensajeTicket ? '<div class="t-centro">' + e(c.mensajeTicket) + '</div>' : '') +
@@ -46,9 +49,12 @@ var Ticket = (function () {
   }
 
   /** Imprime el ticket usando window.print y el CSS de impresión. */
-  function imprimir(v) {
+  function imprimir(v) { imprimirHtml(html(v)); }
+
+  /** Imprime cualquier contenido (ticket, resumen de turno…) en el formato de 80 mm. */
+  function imprimirHtml(contenido) {
     var area = U.$('#area-impresion');
-    area.innerHTML = html(v);
+    area.innerHTML = contenido;
     document.body.classList.add('imprimiendo');
     var limpiar = function () {
       document.body.classList.remove('imprimiendo');
@@ -65,7 +71,7 @@ var Ticket = (function () {
   /** Muestra una vista previa del ticket con botón para imprimir. */
   function mostrar(v, titulo) {
     U.modal({
-      titulo: titulo || ('Ticket N° ' + numero(v)),
+      titulo: titulo || ('Factura N° ' + numero(v)),
       ancho: '420px',
       html: '<div class="ticket-previa">' + html(v) + '</div>',
       botones: [
@@ -75,5 +81,5 @@ var Ticket = (function () {
     });
   }
 
-  return { html: html, imprimir: imprimir, mostrar: mostrar, nombreMetodo: nombreMetodo, numero: numero };
+  return { html: html, imprimir: imprimir, imprimirHtml: imprimirHtml, mostrar: mostrar, nombreMetodo: nombreMetodo, numero: numero };
 })();

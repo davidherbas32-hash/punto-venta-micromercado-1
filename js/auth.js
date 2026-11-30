@@ -7,7 +7,11 @@ var Auth = (function () {
 
   var ROLES = {
     // El administrador entra solo al panel de administración (no vende).
-    admin: { nombre: 'Administrador', vistas: ['productos', 'ventas', 'caja', 'reportes', 'usuarios', 'config'] },
+    admin: {
+      nombre: 'Administrador',
+      vistas: ['productos', 'categorias', 'ingresos', 'auditoria', 'ventas', 'caja', 'movimientos',
+        'clientes', 'empleados', 'reportes', 'usuarios', 'config']
+    },
     // La cajera entra solo al punto de venta.
     cajero: { nombre: 'Cajera/Cajero', vistas: ['venta', 'caja', 'misventas'] }
   };
@@ -59,11 +63,39 @@ var Auth = (function () {
     return u;
   }
 
-  /** Intenta iniciar sesión. Devuelve { ok, error, usuario }. */
+  /** Texto "m:ss" para un tiempo en milisegundos. */
+  function minutos(ms) {
+    var s = Math.ceil(ms / 1000);
+    return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
+  }
+
+  /**
+   * Intenta iniciar sesión. Devuelve { ok, error, usuario, bloqueadoMs }.
+   * Tras 5 contraseñas incorrectas seguidas la cuenta se bloquea 5 minutos.
+   */
   function iniciarSesion(nombreUsuario, clave) {
     var u = DB.porUsuario(nombreUsuario);
-    if (!u || !claveCorrecta(u, clave)) {
-      return { ok: false, error: 'Usuario o contraseña incorrectos.' };
+    if (!u) return { ok: false, error: 'Usuario o contraseña incorrectos.' };
+    var resta = DB.bloqueoRestante(u);
+    if (resta) {
+      return {
+        ok: false, bloqueadoMs: resta,
+        error: 'Cuenta bloqueada por demasiados intentos fallidos. Intente de nuevo en ' + minutos(resta) + ' min.'
+      };
+    }
+    if (!claveCorrecta(u, clave)) {
+      var r = DB.registrarIntentoFallido(u.id);
+      if (r.bloqueadoMs) {
+        return {
+          ok: false, bloqueadoMs: r.bloqueadoMs,
+          error: 'Demasiados intentos fallidos. La cuenta quedó bloqueada por ' + minutos(r.bloqueadoMs) + ' min.'
+        };
+      }
+      return {
+        ok: false,
+        error: 'Usuario o contraseña incorrectos. Le queda' + (r.restantes === 1 ? '' : 'n') + ' ' + r.restantes +
+          ' intento' + (r.restantes === 1 ? '' : 's') + ' antes del bloqueo.'
+      };
     }
     if (!u.activo) {
       return { ok: false, error: 'Este usuario está desactivado. Consulte con el administrador.' };
@@ -124,6 +156,6 @@ var Auth = (function () {
     ROLES: ROLES, nuevaSal: nuevaSal, hashClave: hashClave, claveCorrecta: claveCorrecta,
     usuario: usuario, iniciarSesion: iniciarSesion, cerrarSesion: cerrarSesion,
     esAdmin: esAdmin, puedeVer: puedeVer, vistas: vistas, exigirSesion: exigirSesion,
-    exigirAdmin: exigirAdmin, exigirCajero: exigirCajero, nombreRol: nombreRol
+    exigirAdmin: exigirAdmin, exigirCajero: exigirCajero, nombreRol: nombreRol, minutos: minutos
   };
 })();

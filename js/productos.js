@@ -12,7 +12,7 @@ var Productos = (function () {
     sel.value = DB.categorias().indexOf(actual) >= 0 ? actual : '';
   }
 
-  function render() {
+  function filtrados() {
     var q = U.$('#prod-buscar').value.trim().toLowerCase();
     var cat = U.$('#prod-categoria').value;
     var soloBajo = U.$('#prod-solo-bajo').checked;
@@ -21,12 +21,16 @@ var Productos = (function () {
       if (soloBajo && p.stock > p.stockMinimo) return false;
       if (!q) return true;
       return p.nombre.toLowerCase().indexOf(q) >= 0 || p.codigo.indexOf(q) >= 0 ||
-        p.categoria.toLowerCase().indexOf(q) >= 0;
+        p.categoria.toLowerCase().indexOf(q) >= 0 || (p.ubicacion || '').toLowerCase().indexOf(q) >= 0;
     }).sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); });
+    return lista;
+  }
 
+  function render() {
+    var lista = filtrados();
     var tbody = U.$('#prod-tabla tbody');
     if (!lista.length) {
-      tbody.innerHTML = '<tr><td colspan="8" class="vacio">No hay productos que coincidan.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="9" class="vacio">No hay productos que coincidan.</td></tr>';
     } else {
       tbody.innerHTML = lista.map(function (p) {
         var bajo = p.stock <= p.stockMinimo;
@@ -34,6 +38,7 @@ var Productos = (function () {
           '<td class="mono">' + e(p.codigo || '—') + '</td>' +
           '<td>' + e(p.nombre) + '</td>' +
           '<td>' + e(p.categoria) + '</td>' +
+          '<td>' + e(p.ubicacion || '—') + '</td>' +
           '<td class="num">' + e(U.fmt(p.precioCompra)) + '</td>' +
           '<td class="num">' + e(U.fmt(p.precioVenta)) + '</td>' +
           '<td class="num"><span class="' + (bajo ? 'badge peligro' : 'badge ok') + '">' + e(U.fmtCant(p.stock)) + '</span></td>' +
@@ -53,13 +58,19 @@ var Productos = (function () {
   }
 
   function formulario(p) {
-    p = p || { codigo: '', nombre: '', categoria: '', precioCompra: '', precioVenta: '', stock: 0, stockMinimo: 5 };
-    var opciones = DB.categorias().map(function (c) { return '<option value="' + e(c) + '">'; }).join('');
+    p = p || { codigo: '', nombre: '', categoria: '', ubicacion: '', precioCompra: '', precioVenta: '', stock: 0, stockMinimo: 5 };
+    // Categorías activas de la lista (más la actual del producto aunque esté inactiva)
+    var cats = DB.listaCategorias().filter(function (c) { return c.activo || c.nombre === p.categoria; });
+    var actual = p.categoria || (cats.some(function (c) { return c.nombre === 'General'; }) ? 'General' : '');
+    var opciones = (actual ? '' : '<option value="">— Elija una categoría —</option>') + cats.map(function (c) {
+      return '<option value="' + e(c.nombre) + '"' + (c.nombre === actual ? ' selected' : '') + '>' + e(c.nombre) +
+        (c.activo ? '' : ' (inactiva)') + '</option>';
+    }).join('');
     return '<form class="form-grid" autocomplete="off">' +
       '<label class="col-2">Código de barras <input type="text" name="codigo" value="' + e(p.codigo) + '" placeholder="Escanee o escriba el código"></label>' +
       '<label class="col-2">Nombre * <input type="text" name="nombre" required maxlength="100" value="' + e(p.nombre) + '"></label>' +
-      '<label class="col-2">Categoría <input type="text" name="categoria" list="lista-categorias" maxlength="40" value="' + e(p.categoria) + '"></label>' +
-      '<datalist id="lista-categorias">' + opciones + '</datalist>' +
+      '<label>Categoría * <select name="categoria">' + opciones + '</select></label>' +
+      '<label>Ubicación (estante / pasillo) <input type="text" name="ubicacion" maxlength="40" placeholder="Ej.: Pasillo 2, estante B" value="' + e(p.ubicacion || '') + '"></label>' +
       '<label>Precio de compra <input type="text" inputmode="decimal" name="precioCompra" value="' + e(p.precioCompra) + '"></label>' +
       '<label>Precio de venta * <input type="text" inputmode="decimal" name="precioVenta" required value="' + e(p.precioVenta) + '"></label>' +
       '<label>Stock <input type="text" inputmode="decimal" name="stock" value="' + e(p.stock) + '"></label>' +
@@ -94,10 +105,11 @@ var Productos = (function () {
         {
           texto: 'Guardar', clase: 'primario', accion: function (caja) {
             var f = U.$('form', caja);
+            if (!f.categoria.value) { U.toast('Elija una categoría (puede crearlas en Categorías).', 'error'); return false; }
             try {
               DB.guardarProducto({
                 id: existente ? existente.id : null,
-                codigo: f.codigo.value, nombre: f.nombre.value, categoria: f.categoria.value,
+                codigo: f.codigo.value, nombre: f.nombre.value, categoria: f.categoria.value, ubicacion: f.ubicacion.value,
                 precioCompra: f.precioCompra.value, precioVenta: f.precioVenta.value,
                 stock: f.stock.value, stockMinimo: f.stockMinimo.value
               });
@@ -113,7 +125,7 @@ var Productos = (function () {
     });
   }
 
-  function abrirIngreso(id) {
+  function abrirIngreso(id, alTerminar) {
     var p = DB.producto(id);
     if (!p) return;
     U.modal({
@@ -138,6 +150,7 @@ var Productos = (function () {
               return false;
             }
             refrescar();
+            if (alTerminar) alTerminar();
           }
         }
       ]
@@ -161,8 +174,21 @@ var Productos = (function () {
     App.actualizarEstado();
   }
 
+  function exportar() {
+    var lista = filtrados();
+    XLSX.descargar('productos-' + U.fechaInput(), [{
+      nombre: 'Productos', moneda: [5, 6, 9],
+      filas: [['Código', 'Nombre', 'Categoría', 'Ubicación', 'Stock', 'Precio compra', 'Precio venta', 'Stock mínimo', 'Stock bajo', 'Valor al costo']]
+        .concat(lista.map(function (p) {
+          return [p.codigo, p.nombre, p.categoria, p.ubicacion || '', p.stock, p.precioCompra, p.precioVenta, p.stockMinimo,
+            p.stock <= p.stockMinimo ? 'Sí' : 'No', U.mul(p.precioCompra, Math.max(p.stock, 0))];
+        }))
+    }]);
+  }
+
   function iniciar() {
     U.$('#prod-nuevo').addEventListener('click', function () { abrirFormulario(null); });
+    U.$('#prod-excel').addEventListener('click', exportar);
     U.$('#prod-buscar').addEventListener('input', render);
     U.$('#prod-categoria').addEventListener('change', render);
     U.$('#prod-solo-bajo').addEventListener('change', render);
@@ -177,5 +203,5 @@ var Productos = (function () {
     });
   }
 
-  return { iniciar: iniciar, mostrar: refrescar };
+  return { iniciar: iniciar, mostrar: refrescar, abrirIngreso: abrirIngreso };
 })();

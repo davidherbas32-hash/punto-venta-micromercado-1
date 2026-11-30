@@ -14,13 +14,18 @@ var Usuarios = (function () {
     });
     U.$('#usu-tabla tbody').innerHTML = lista.map(function (u) {
       var esYo = u.id === yo.id;
+      var bloqueo = DB.bloqueoRestante(u);
       return '<tr class="' + (u.activo ? '' : 'fila-inactiva') + '" data-id="' + e(u.id) + '">' +
         '<td>' + e(u.nombre) + (esYo ? ' <span class="badge">usted</span>' : '') + '</td>' +
         '<td class="mono">' + e(u.usuario) + '</td>' +
         '<td><span class="badge ' + (u.rol === 'admin' ? 'rol-admin' : 'rol-cajero') + '">' + e(Auth.nombreRol(u.rol)) + '</span></td>' +
-        '<td>' + (u.activo ? '<span class="badge ok">Activo</span>' : '<span class="badge peligro">Inactivo</span>') + '</td>' +
-        '<td>' + e(u.ultimoIngreso ? U.fmtFecha(u.ultimoIngreso) : 'Nunca') + '</td>' +
+        '<td>' + (u.activo ? '<span class="badge ok">Activo</span>' : '<span class="badge peligro">Inactivo</span>') +
+        (bloqueo ? ' <span class="badge aviso" title="Bloqueado por intentos fallidos">🔒 Bloqueado ' + e(Auth.minutos(bloqueo)) + '</span>' :
+          (u.intentosFallidos ? ' <small class="txt-aviso">' + e(u.intentosFallidos) + ' intento(s) fallido(s)</small>' : '')) + '</td>' +
+        '<td>' + e(u.ultimoAcceso || u.ultimoIngreso ? U.fmtFecha(u.ultimoAcceso || u.ultimoIngreso) : 'Nunca') +
+        (u.ultimoIngreso ? '<br><small class="nota">Ingresó: ' + e(U.fmtFecha(u.ultimoIngreso)) + '</small>' : '') + '</td>' +
         '<td class="acciones-fila">' +
+        (bloqueo || u.intentosFallidos ? '<button type="button" class="btn btn-chico" data-acc="desbloquear">Desbloquear</button>' : '') +
         '<button type="button" class="btn btn-chico" data-acc="editar">Editar</button>' +
         '<button type="button" class="btn btn-chico" data-acc="clave">Contraseña</button>' +
         (esYo ? '' :
@@ -146,6 +151,11 @@ var Usuarios = (function () {
       else if (acc === 'clave') cambiarClave(id);
       else if (acc === 'activo') alternarActivo(id);
       else if (acc === 'eliminar') eliminar(id);
+      else if (acc === 'desbloquear') {
+        try { DB.desbloquearUsuario(id); } catch (err) { U.toast(err.message, 'error'); return; }
+        U.toast('Usuario desbloqueado.');
+        refrescar();
+      }
     });
   }
 
