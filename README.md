@@ -119,3 +119,16 @@ js/reportes.js      Reportes
 js/config.js        Configuración y respaldo
 js/app.js           Navegación, atajos de teclado y arranque
 ```
+
+## Versión de escritorio para Windows (.exe)
+
+`main.go` es un lanzador que incrusta la aplicación en un solo archivo `PuntoVenta.exe`.
+Al abrirlo, sirve la app en `http://127.0.0.1:8765` y la muestra en una ventana propia de
+Microsoft Edge (o Google Chrome). Los datos se guardan en
+`%LOCALAPPDATA%\PuntoVentaMicromercado\perfil`.
+
+Para compilarlo (requiere Go 1.24+):
+
+```bash
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H windowsgui" -o PuntoVenta.exe .
+```
