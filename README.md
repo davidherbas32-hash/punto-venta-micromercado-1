@@ -20,8 +20,16 @@ Hecha con HTML, CSS y JavaScript puro, sin dependencias externas ni paso de comp
    (arroz, azúcar, aceite, leche, pan, gaseosa, fideo, huevos, etc.).
 5. Desde **Usuarios** cree una cuenta para cada cajera.
 
-> **Importante:** los datos quedan guardados solo en el navegador y equipo donde se usa.
-> Exporte respaldos periódicamente desde **Configuración**.
+> **Importante:** abriendo `index.html` directamente, los datos quedan guardados solo en el
+> navegador y equipo donde se usa. Con la versión de escritorio (`PuntoVenta.exe`) además se
+> guarda una copia automática en un archivo (ver más abajo). Exporte respaldos periódicamente
+> desde **Configuración**.
+
+> **Fusión con MICROMARK PRO:** esta versión incorpora las funciones del antiguo sistema de
+> escritorio MICROMARK PRO (Python + SQLite) —categorías, clientes y crédito, empleados y
+> asistencia, ingresos/egresos de caja, conteo físico de inventario, cierre de turno con
+> contraseña, número de factura, exportación a Excel y bloqueo por intentos fallidos— manteniendo
+> la interfaz moderna y la separación entre la ventana de administración y la de caja.
 
 ## Usuarios y roles (dos ventanas)
 
@@ -31,12 +39,16 @@ Según el rol del usuario se abre una de dos ventanas completamente separadas:
 | | **Administrador** — "Panel de Administración" (cabecera azul/violeta) | **Cajera/Cajero** — "Caja - Ventas" (cabecera verde) |
 |---|---|---|
 | Vender (pantalla de cobro) | ❌ No | ✅ Sí |
-| Abrir y cerrar caja | Ve todas las cajas; puede cerrar una caja que quedó abierta | ✅ Solo su propia caja |
-| Ventas | Historial completo, filtro por cajera, anular ventas | "Mis ventas": solo sus ventas de hoy, ver y reimprimir ticket |
-| Productos, precios e inventario | ✅ | ❌ |
-| Reportes (ganancia, precios de compra, ventas por cajera) | ✅ | ❌ |
+| Abrir caja y cerrar turno | Ve todas las cajas; puede cerrar una caja que quedó abierta | ✅ Solo su propia caja (cierre con su contraseña) |
+| Ventas | Historial completo, filtros, anular ventas (con motivo), Excel | "Mis ventas": solo sus ventas de hoy, ver y reimprimir ticket |
+| Elegir cliente / vender a crédito | ❌ | ✅ (solo a clientes registrados, dentro de su límite) |
+| Productos, categorías, ingreso de mercadería, conteo físico | ✅ | ❌ |
+| Clientes, abonos y deudas | ✅ | ❌ |
+| Empleados y asistencia | ✅ | ❌ |
+| Ingresos y egresos de caja | ✅ | ❌ |
+| Reportes (ganancia, por día, cajera y turno) y Excel | ✅ | ❌ |
 | Configuración, respaldo, reinicio | ✅ | ❌ |
-| Usuarios | ✅ | ❌ |
+| Usuarios (y desbloqueo de cuentas) | ✅ | ❌ |
 | Cambiar su propia contraseña | ✅ | ✅ |
 
 - **Cuenta inicial:** usuario `admin`, contraseña `admin123`. Al ingresar por primera vez
@@ -52,6 +64,13 @@ Según el rol del usuario se abre una de dos ventanas completamente separadas:
   **Cerrar sesión** hay que volver a ingresar.
 - Las contraseñas se guardan cifradas con SHA-256 y una "sal" aleatoria por usuario
   (nunca en texto plano).
+- **Bloqueo por intentos fallidos:** tras **5 contraseñas incorrectas seguidas** la cuenta se
+  bloquea **5 minutos**. La pantalla de inicio muestra cuántos intentos quedan y, si está
+  bloqueada, cuánto falta. El administrador puede desbloquearla antes desde **Usuarios**.
+- **Último acceso:** cada usuario guarda su último ingreso y su última actividad, visibles en **Usuarios**.
+- Todos los permisos se verifican en `js/store.js` (no solo ocultando botones): una cajera no puede
+  crear clientes, categorías, empleados, movimientos, ajustes de inventario, etc., aunque lo intente
+  desde la consola del navegador.
 - Si ya usaba una versión anterior sin usuarios, al actualizar se crea automáticamente la
   cuenta `admin` / `admin123` y **se conservan todos los productos, ventas y cajas**.
 
@@ -64,6 +83,13 @@ Según el rol del usuario se abre una de dos ventanas completamente separadas:
 ## Funcionalidades
 
 ### 🧾 Venta (pantalla de cobro, solo cajeras)
+- **Número de factura correlativo** (000001, 000002…) visible antes de cobrar y en cada ticket.
+- **Cliente:** por defecto **"Consumidor Final"**; opcionalmente se elige un cliente registrado
+  (su nombre y CI/NIT salen en el ticket).
+- Teclas al estilo MICROMARK: **F1 = COBRAR** (F9 sigue funcionando), **Supr = QUITAR ITEM**
+  elegido, **Esc = LIMPIAR TODO** (pide confirmación si hay productos), **↑ / ↓** para elegir
+  el ítem del carrito, **Enter** en el buscador agrega el producto y **F2** enfoca el buscador.
+  Los botones muestran su tecla: "COBRAR (F1)", "QUITAR ITEM (Supr)", "LIMPIAR TODO (Esc)".
 - Búsqueda de productos por **nombre, categoría o código de barras**.
 - Compatible con **lectores de código de barras USB**: al escanear (el lector envía *Enter*)
   el producto se agrega directamente al carrito.
@@ -72,7 +98,9 @@ Según el rol del usuario se abre una de dos ventanas completamente separadas:
 - Filtro rápido por categoría y grilla de productos con indicador de stock bajo/agotado.
 - Carrito con botones **+ / −**, cantidad editable y botón para quitar.
 - Subtotal, **descuento opcional** (monto fijo o porcentaje) y total.
-- Método de pago: **efectivo, QR o tarjeta**.
+- Método de pago: **efectivo, QR, tarjeta o crédito**. El **crédito** solo se permite a un cliente
+  registrado y activo, y sin superar su **límite de crédito**; la venta aumenta su deuda
+  (crédito usado). Si se anula, la deuda se descuenta.
 - En efectivo: monto recibido (con botones rápidos de billetes) y **cálculo de cambio**.
   Si el campo queda vacío se asume pago exacto.
 - Al confirmar: se descuenta el stock, se guarda la venta y se muestra el **ticket**
@@ -80,37 +108,94 @@ Según el rol del usuario se abre una de dos ventanas completamente separadas:
 - No permite vender más unidades que el stock disponible.
 
 ### 📦 Productos / Inventario
-- Alta, edición y eliminación de productos: código de barras, nombre, categoría,
-  precio de compra, precio de venta, stock y stock mínimo.
+- Alta, edición y eliminación de productos: código de barras, nombre, **categoría (elegida de la
+  lista)**, **ubicación** (estante/pasillo), precio de compra, precio de venta, stock y stock mínimo.
 - Muestra la ganancia por unidad al cargar precios.
 - Productos con **stock bajo resaltados** (stock ≤ stock mínimo).
 - Búsqueda, filtro por categoría y filtro "solo stock bajo".
 - **Ingreso de mercadería**: suma stock y opcionalmente actualiza el precio de compra.
-- Valor total del inventario a precio de compra.
+- Valor total del inventario a precio de compra. Exportación de la lista a **Excel**.
+
+### 🏷️ Categorías
+- Lista de categorías con **nombre, descripción y estado (activa/inactiva)**.
+- Al renombrar una categoría se actualizan sus productos. No se puede eliminar una categoría con
+  productos (se puede desactivar: deja de ofrecerse para productos nuevos).
+- Las categorías escritas a mano en versiones anteriores se pasan automáticamente a la lista.
+
+### 🚚 Ingreso de mercadería (historial)
+- Cada entrada de stock queda registrada: **fecha, producto, cantidad, costo unitario, monto,
+  usuario y notas** (proveedor, factura…).
+- Lista filtrable por **rango de fechas** y texto, con total del período y exportación a Excel.
+- Se puede registrar un ingreso desde esta pantalla (buscando el producto) o con "+ Stock" en Productos.
+
+### 🔍 Conteo físico (auditoría de inventario)
+- **Iniciar un conteo** con su fecha. Para cada producto se escribe la **cantidad física contada**
+  (Enter pasa al siguiente).
+- Muestra **stock esperado vs físico**, **diferencia en unidades** y **valor al costo**, con totales
+  de faltante, sobrante y diferencia neta. Filtros "sin contar" y "con diferencia".
+- **Finalizar** (con confirmación) ajusta el stock de los productos contados a lo contado. También
+  se puede cancelar. Queda el **historial de conteos** con su cruce.
+- Exportación del **cruce a Excel** (en curso o del historial).
 
 ### 📋 Ventas (historial)
 - Lista de ventas con número, fecha, productos, método de pago y total.
 - Filtro por **rango de fechas** y por método de pago.
 - Columna y filtro **"Atendido por"** (por cajera).
+- Columna **Cliente** y búsqueda por número de factura o cliente.
 - Ver el detalle de cada venta, **reimprimir el ticket** y **anular** la venta
-  (devuelve el stock; solo el administrador). No se pueden anular ventas de un turno de caja ya cerrado.
+  (devuelve el stock; solo el administrador). **El motivo es obligatorio**; se guarda quién la
+  anuló y cuándo, y se muestra en el historial. No se pueden anular ventas de un turno ya cerrado.
+- Exportación del historial a **Excel** (hoja de ventas y hoja con el detalle de productos).
 - Las cajeras tienen **"Mis ventas"**: sus ventas del día, con opción de ver y reimprimir el ticket.
 
 ### 💵 Caja
 - Cada cajera tiene **su propia caja**. El administrador ve las cajas abiertas de todas y el historial completo.
 - **Apertura** con monto inicial (obligatoria para poder vender).
 - Resumen en vivo del turno: ventas por método de pago y efectivo esperado.
-- **Cierre (arqueo)**: ingrese el efectivo contado y se calcula la diferencia
-  (sobrante o faltante). Resumen imprimible.
+- **Cerrar turno (arqueo)**: la cajera escribe el efectivo contado y **vuelve a escribir su
+  contraseña**. Si no hubo ventas pregunta *"No hay ventas. ¿Cerrar turno igualmente?"*.
+- **Resumen del turno**: número de ventas, totales por método de pago (efectivo, QR, tarjeta,
+  crédito), efectivo esperado vs contado, diferencia y **productos vendidos con sus cantidades**.
+  Se puede **imprimir** (80 mm) y **exportar a Excel**.
 - Historial de cierres anteriores.
 - Si una cajera olvidó cerrar su caja, el administrador puede cerrarla desde **Cajas**.
 
+### 🤝 Clientes y crédito
+- Alta y edición: **nombre, apellido, cédula/NIT (única), teléfono, límite de crédito,
+  categoría (regular / frecuente / mayorista)** y estado (activo/inactivo).
+- **Abonos**: registrar pagos que reducen el crédito usado (no pueden superar la deuda).
+- Filtro **"Solo con deuda"**, deuda total por cobrar, últimos abonos y **estado de cuenta** por
+  cliente (compras a crédito y abonos). Exportación a Excel (clientes, deudas y abonos).
+- No se puede eliminar un cliente con deuda (se puede desactivar).
+
+### 🪪 Empleados y asistencia
+- Alta y edición: **nombre, apellido, cédula, puesto, salario base, fecha de ingreso** y estado.
+- **Asistencia del día**: presente, falta, permiso o tardanza (**una sola marca por empleado y
+  día**; volver a marcar la reemplaza). Botón para marcar como presentes a los pendientes.
+- **Resumen mensual** por empleado y exportación a Excel.
+
+### 💱 Ingresos y egresos de caja
+- Otros movimientos de dinero: **concepto, monto, fecha, método, usuario y notas**
+  (p. ej. pago de luz, compra de bolsas, aporte de cambio).
+- Un movimiento en efectivo puede asignarse a una **caja abierta**: se suma o resta de su
+  efectivo esperado.
+- Se incluyen en los reportes. Exportación a Excel.
+
 ### 📊 Reportes
-- Total vendido, número de ventas, **ganancia estimada** y ticket promedio
-  (por defecto del día de hoy, con rango de fechas configurable).
-- Ventas por método de pago y **ventas por cajera**.
-- **Productos más vendidos** (top 10).
-- Lista de productos con stock bajo.
+- Total vendido, número de ventas, **ganancia estimada**, ticket promedio, otros ingresos,
+  egresos y **resultado neto** (ganancia + otros ingresos − egresos).
+- Filtros por **día o rango de fechas**, por **cajera** y por **turno** (caja).
+- Ventas por método de pago (incluye crédito y abonos cobrados), **por cajera**, **por día** y
+  **por turno**.
+- **Productos más vendidos** (top 10) y lista de productos con stock bajo.
+- **Exportar a Excel** con varias hojas (resumen, por día, por cajera, por turno, productos
+  vendidos, ventas, ingresos y egresos).
+
+### 📗 Exportación a Excel
+Los archivos `.xlsx` se generan en el propio navegador, **sin librerías externas**
+(`js/xlsx.js` arma el ZIP y los XML de Office Open XML). La primera fila de cada hoja va en
+negrita y los números se guardan como números (los montos con formato `0.00`), así que se
+pueden sumar y ordenar en Excel, LibreOffice o Google Sheets.
 
 ### ⚙️ Configuración
 - Nombre del negocio, dirección, NIT, teléfono, mensaje del ticket y
@@ -125,12 +210,14 @@ Según el rol del usuario se abre una de dos ventanas completamente separadas:
 
 | Tecla | Acción |
 |-------|--------|
+| `F1`  | **COBRAR** la venta actual |
+| `F9`  | Cobrar (se mantiene por costumbre) |
 | `F2`  | Ir a Venta y enfocar el buscador (cajeras) |
-| `F9`  | Cobrar la venta actual |
+| `Supr` | **QUITAR ITEM**: quita el ítem elegido del carrito |
+| `Esc` | Cerrar ventanas; en el buscador con texto, lo limpia; si no, **LIMPIAR TODO** el carrito (con confirmación) |
+| `↑` / `↓` | Con texto en el buscador: elegir producto de la lista. Sin texto: elegir ítem del carrito |
 | `Enter` (en el buscador) | Agregar producto escaneado o primer resultado |
-| `↑` / `↓` (en el buscador) | Elegir producto de la lista |
 | `Enter` (en "Recibido") | Cobrar |
-| `Esc` | Cerrar ventanas / limpiar búsqueda |
 
 ## Impresión de tickets
 
@@ -154,16 +241,23 @@ index.html          Estructura de la interfaz
 css/styles.css      Estilos (incluye estilos de impresión 80 mm)
 js/utils.js         Utilidades: escape HTML, dinero, fechas, modales, avisos
 js/sha256.js        SHA-256 en JavaScript puro (contraseñas)
-js/store.js         Datos y persistencia en localStorage, productos de ejemplo, permisos
-js/auth.js          Inicio de sesión, roles y permisos
+js/store.js         Datos y persistencia en localStorage, migraciones, productos de ejemplo, permisos
+js/persistencia.js  Copia automática en archivo cuando corre en el lanzador (/__datos)
+js/xlsx.js          Generador de archivos Excel (.xlsx) sin librerías
+js/auth.js          Inicio de sesión, roles, permisos y bloqueo por intentos fallidos
 js/ticket.js        Generación e impresión del ticket
 js/pos.js           Pantalla de venta
 js/productos.js     Productos e inventario
 js/ventas.js        Historial de ventas y "Mis ventas" de la cajera
-js/caja.js          Apertura y cierre de caja
+js/caja.js          Apertura de caja y cierre de turno (resumen, impresión y Excel)
 js/reportes.js      Reportes
 js/config.js        Configuración y respaldo
 js/usuarios.js      Administración de usuarios
+js/categorias.js    Categorías de productos
+js/inventario.js    Historial de ingresos de mercadería y conteo físico
+js/movimientos.js   Ingresos y egresos de caja
+js/clientes.js      Clientes, crédito y abonos
+js/empleados.js     Empleados y asistencia
 js/app.js           Inicio de sesión, navegación, atajos de teclado y arranque
 ```
 
@@ -173,6 +267,26 @@ js/app.js           Inicio de sesión, navegación, atajos de teclado y arranque
 Al abrirlo, sirve la app en `http://127.0.0.1:8765` y la muestra en una ventana propia de
 Microsoft Edge (o Google Chrome). Se cierra solo al cerrar la ventana. Si algo falla, revise `%LOCALAPPDATA%\PuntoVentaMicromercado\registro.txt`. Los datos se guardan en
 `%LOCALAPPDATA%\PuntoVentaMicromercado\perfil`.
+
+### Copia automática de los datos en un archivo
+
+Cuando la app corre dentro del lanzador (dirección `http://127.0.0.1:8765`), además de
+`localStorage` guarda todos los datos en un archivo administrado por el lanzador
+(`js/persistencia.js`). Contrato entre la app y el lanzador:
+
+- Todas las peticiones llevan la cabecera `X-PuntoVenta: 1` (sin ella el lanzador responde 403).
+- Al abrir, **antes** de mostrar el inicio de sesión: `GET /__datos`.
+  - `200` → JSON con el estado completo (mismo formato que el respaldo `{ app, exportado, datos }`).
+    Es la fuente de verdad: se copia a `localStorage`.
+  - `204` → todavía no hay archivo: la app envía su estado actual.
+- Después de cada cambio, agrupando ~1 segundo: `PUT /__datos` con
+  `Content-Type: application/json` y el estado completo.
+- Al cerrar u ocultar la ventana se envían los cambios pendientes (`fetch` con `keepalive`;
+  el lanzador acepta también `POST`).
+- Si el lanzador no responde o da error, la app sigue funcionando con `localStorage` (solo deja
+  un aviso en la consola) y no sobrescribe el archivo en esa sesión.
+
+Abriendo `index.html` con doble clic (`file://`) esta copia no se usa.
 
 Para compilarlo (requiere Go 1.24+):
 
