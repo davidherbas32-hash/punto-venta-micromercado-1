@@ -9,53 +9,94 @@
 </head>
 <body>
   <header class="m-cab">
-    <strong>📷 Lector de códigos</strong>
-    <span id="m-estado" class="m-estado">Preparando…</span>
+    <div class="m-cab-titulo">
+      <strong id="m-titulo">📷 Punto de Venta</strong>
+      <small id="m-quien" hidden></small>
+    </div>
+    <div class="m-cab-der">
+      <span id="m-estado" class="m-estado">Preparando…</span>
+      <button type="button" class="m-salir" id="m-salir" hidden>Cerrar sesión</button>
+    </div>
   </header>
 
   <main class="m-cuerpo">
     <div class="m-alerta" id="m-alerta" role="alert" hidden></div>
 
-    <section class="m-camara" id="m-camara">
-      <video id="m-video" playsinline muted autoplay></video>
-      <div class="m-marco" aria-hidden="true"></div>
-      <div class="m-ultimo" id="m-ultimo" hidden></div>
-      <button type="button" class="m-btn m-btn-grande" id="m-iniciar">▶ Encender cámara</button>
-    </section>
-
-    <div class="m-controles">
-      <button type="button" class="m-btn" id="m-linterna" hidden>🔦 Linterna</button>
-      <button type="button" class="m-btn" id="m-pausa" hidden>⏸ Pausar</button>
-    </div>
-
-    <section class="m-panel">
-      <h2>Cantidad del próximo código</h2>
-      <div class="m-cantidades" id="m-cantidades" role="radiogroup" aria-label="Cantidad">
-        <button type="button" class="m-cant activo" data-cant="1" aria-checked="true">x1</button>
-        <button type="button" class="m-cant" data-cant="2">x2</button>
-        <button type="button" class="m-cant" data-cant="3">x3</button>
-        <button type="button" class="m-cant" data-cant="4">x4</button>
-        <button type="button" class="m-cant" data-cant="5">x5</button>
-        <button type="button" class="m-cant" data-cant="6">x6</button>
-        <button type="button" class="m-cant" data-cant="10">x10</button>
-        <button type="button" class="m-cant" data-cant="12">x12</button>
-      </div>
-      <p class="m-nota">Después de enviar un código la cantidad vuelve a x1.</p>
-    </section>
-
-    <section class="m-panel">
-      <h2>Escribir el código a mano</h2>
-      <form id="m-manual" class="m-manual" autocomplete="off">
-        <input type="text" id="m-codigo" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false"
-               placeholder="Código de barras" aria-label="Código de barras">
-        <button type="submit" class="m-btn m-btn-primario">Enviar</button>
+    <!-- Inicio de sesión: el usuario y la contraseña del Punto de Venta -->
+    <section class="m-login" id="m-login" hidden>
+      <h1>Iniciar sesión</h1>
+      <p class="m-nota">Entre con su usuario y contraseña del Punto de Venta.<br>
+        <b>Administrador</b>: ingresar productos · <b>Cajera/Cajero</b>: cobrar.</p>
+      <form id="m-login-form" autocomplete="off" novalidate>
+        <label for="m-login-usuario">Usuario</label>
+        <input type="text" id="m-login-usuario" name="usuario" autocomplete="username" autocapitalize="none"
+               autocorrect="off" spellcheck="false" maxlength="60">
+        <label for="m-login-clave">Contraseña</label>
+        <div class="m-clave">
+          <input type="password" id="m-login-clave" name="clave" autocomplete="current-password" maxlength="100">
+          <button type="button" class="m-ver" id="m-ver-clave" aria-label="Mostrar la contraseña">👁</button>
+        </div>
+        <p class="m-login-error" id="m-login-error" role="alert" hidden></p>
+        <button type="submit" class="m-btn m-btn-primario m-btn-entrar" id="m-entrar">ENTRAR</button>
       </form>
     </section>
 
-    <section class="m-panel">
-      <h2>Enviados</h2>
-      <ul class="m-historial" id="m-historial"><li class="m-vacio">Todavía no se envió ningún código.</li></ul>
-    </section>
+    <!-- Pantalla de trabajo (después de iniciar sesión) -->
+    <div class="m-trabajo" id="m-trabajo" hidden>
+      <div class="m-modo" id="m-modo"></div>
+
+      <section class="m-camara" id="m-camara">
+        <video id="m-video" playsinline muted autoplay></video>
+        <div class="m-marco" aria-hidden="true"></div>
+        <div class="m-ultimo" id="m-ultimo" hidden></div>
+        <button type="button" class="m-btn m-btn-grande" id="m-iniciar">▶ Encender cámara</button>
+      </section>
+
+      <div class="m-controles">
+        <button type="button" class="m-btn" id="m-linterna" hidden>🔦 Linterna</button>
+        <button type="button" class="m-btn" id="m-pausa" hidden>⏸ Pausar</button>
+      </div>
+
+      <!-- Lo que muestra la computadora: carrito (caja) o ingreso en curso (administrador) -->
+      <section class="m-panel m-espejo" id="m-espejo">
+        <div class="m-indicadores" id="m-indicadores"></div>
+        <div class="m-mensaje" id="m-mensaje" hidden></div>
+        <div class="m-info" id="m-info" hidden></div>
+        <ul class="m-lista" id="m-lista"></ul>
+        <div class="m-total" id="m-total"></div>
+      </section>
+
+      <div class="m-acciones" id="m-acciones"></div>
+
+      <section class="m-panel">
+        <h2>Escribir el código a mano</h2>
+        <form id="m-manual" class="m-manual" autocomplete="off">
+          <input type="text" id="m-codigo" inputmode="numeric" autocomplete="off" autocapitalize="off" spellcheck="false"
+                 placeholder="Código de barras" aria-label="Código de barras">
+          <button type="submit" class="m-btn m-btn-primario">Enviar</button>
+        </form>
+      </section>
+
+      <section class="m-panel">
+        <h2>Cantidad del próximo código</h2>
+        <div class="m-cantidades" id="m-cantidades" role="radiogroup" aria-label="Cantidad">
+          <button type="button" class="m-cant activo" data-cant="1" aria-checked="true">x1</button>
+          <button type="button" class="m-cant" data-cant="2">x2</button>
+          <button type="button" class="m-cant" data-cant="3">x3</button>
+          <button type="button" class="m-cant" data-cant="4">x4</button>
+          <button type="button" class="m-cant" data-cant="5">x5</button>
+          <button type="button" class="m-cant" data-cant="6">x6</button>
+          <button type="button" class="m-cant" data-cant="10">x10</button>
+          <button type="button" class="m-cant" data-cant="12">x12</button>
+        </div>
+        <p class="m-nota">Después de enviar un código la cantidad vuelve a x1.</p>
+      </section>
+
+      <section class="m-panel">
+        <h2>Enviados</h2>
+        <ul class="m-historial" id="m-historial"><li class="m-vacio">Todavía no se envió ningún código.</li></ul>
+      </section>
+    </div>
 
     <p class="m-app" id="m-app" hidden><button type="button" class="m-enlace" id="m-cambiar">Cambiar de computadora</button></p>
   </main>
