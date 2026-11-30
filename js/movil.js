@@ -210,8 +210,11 @@
     var nombre = err && err.name;
     if (nombre === 'NotAllowedError' || nombre === 'SecurityError') {
       alerta('<strong>No hay permiso para usar la cámara.</strong><br>' +
-        'Toque el candado (o el ícono ⓘ) junto a la dirección → <b>Permisos</b> → <b>Cámara</b> → <b>Permitir</b>, ' +
-        'y vuelva a cargar la página. Mientras tanto puede escribir los códigos a mano.');
+        'Toque el ícono a la izquierda de la dirección (candado, ⓘ o la ✖ roja) → <b>Permisos</b> → <b>Cámara</b> → <b>Permitir</b>, ' +
+        'y vuelva a cargar la página.<br>' +
+        'Si el navegador dice <i>“Este sitio web no puede solicitarte permiso”</i>, alguna aplicación está dibujando encima ' +
+        'de la pantalla (burbujas de chat, paneles laterales, filtro de luz azul, grabador de pantalla). Ciérrela o use el ' +
+        'camino del ícono de arriba.<br>Mientras tanto puede escribir los códigos a mano.');
     } else if (nombre === 'NotFoundError' || nombre === 'OverconstrainedError') {
       alerta('<strong>No se encontró una cámara en este teléfono.</strong> Puede escribir los códigos a mano.');
     } else {
