@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sin tráfico http sin cifrar. El certificado propio de la computadora se acepta
+     solo desde MainActivity (IP privada, puerto 8766 y huella recordada). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

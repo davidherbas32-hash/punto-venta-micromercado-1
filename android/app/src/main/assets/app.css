@@ -1,0 +1,37 @@
+/* Páginas locales de la app (conectar y sin conexión). Mismos colores que movil.html. */
+:root { --primario: #0f766e; --ok: #16a34a; --peligro: #dc2626; --fondo: #f1f5f9; --texto: #1e293b; --suave: #64748b; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--fondo); color: var(--texto); }
+body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; font-size: 18px; line-height: 1.4; -webkit-text-size-adjust: 100%; }
+[hidden] { display: none !important; }
+button, input { font: inherit; color: inherit; }
+.a-cab { position: sticky; top: 0; z-index: 5; padding: .8rem 1rem; background: var(--primario); color: #fff; font-weight: 800; font-size: 1.15rem; }
+.a-cuerpo { padding: .9rem; display: flex; flex-direction: column; gap: .9rem; max-width: 640px; margin: 0 auto; }
+.a-pasos { margin: 0; padding: 1rem 1rem 1rem 2.4rem; background: #fff; border-radius: 14px; box-shadow: 0 1px 3px rgba(15,23,42,.08); font-size: 1.25rem; font-weight: 700; }
+.a-pasos li + li { margin-top: .5rem; }
+.a-pasos b { color: var(--primario); }
+.a-camara { position: relative; background: #000; border-radius: 14px; overflow: hidden; aspect-ratio: 1 / 1; max-height: 60vh; display: flex; align-items: center; justify-content: center; }
+.a-camara video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.a-marco { position: absolute; left: 15%; right: 15%; top: 15%; bottom: 15%; border: 4px solid rgba(255,255,255,.9); border-radius: 16px; box-shadow: 0 0 0 999px rgba(0,0,0,.3); pointer-events: none; }
+.a-estado { text-align: center; font-weight: 700; color: var(--suave); }
+.a-estado.ok { color: var(--ok); }
+.a-alerta { background: #fee2e2; color: #7f1d1d; border: 1px solid #fca5a5; border-radius: 12px; padding: .8rem 1rem; }
+.a-aviso { background: #fef9c3; color: #713f12; border: 1px solid #fde047; border-radius: 12px; padding: .8rem 1rem; }
+.a-panel { background: #fff; border-radius: 14px; padding: .9rem 1rem; box-shadow: 0 1px 3px rgba(15,23,42,.08); }
+.a-panel h2, .a-panel summary { font-size: 1.05rem; font-weight: 800; margin: 0; }
+.a-panel summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; }
+.a-campo { display: flex; flex-direction: column; gap: .3rem; margin-top: .8rem; font-weight: 700; }
+.a-campo input { min-height: 54px; padding: .5rem .8rem; border: 2px solid #cbd5e1; border-radius: 12px; font-size: 1.2rem; }
+.a-campo input:focus { outline: none; border-color: var(--primario); }
+.a-nota { color: var(--suave); font-size: .9rem; margin: .4rem 0 0; }
+.a-btn { min-height: 56px; padding: .6rem 1.1rem; border-radius: 12px; border: 1px solid #cbd5e1; background: #fff; font-weight: 800; cursor: pointer; width: 100%; }
+.a-btn-primario { background: var(--primario); border-color: var(--primario); color: #fff; }
+.a-btn-enorme { min-height: 84px; font-size: 1.6rem; letter-spacing: .04em; }
+.a-btn-camara { position: relative; z-index: 2; width: auto; font-size: 1.2rem; }
+.a-titulo { font-size: 1.4rem; margin: 0; color: var(--peligro); }
+.a-motivo { font-size: 1.1rem; font-weight: 700; margin: .4rem 0 0; }
+.a-lista { margin: .5rem 0 0; padding-left: 0; list-style: none; }
+.a-lista li { padding: .45rem 0 .45rem 2rem; position: relative; border-bottom: 1px solid #e2e8f0; }
+.a-lista li:last-child { border-bottom: 0; }
+.a-lista li::before { content: "☐"; position: absolute; left: .2rem; font-size: 1.2rem; color: var(--primario); }
+.a-cuenta { text-align: center; color: var(--suave); font-weight: 700; }

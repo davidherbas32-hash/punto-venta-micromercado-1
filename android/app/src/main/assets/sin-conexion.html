@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Sin conexión con la computadora</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="a-cab">📷 Lector Punto de Venta</header>
+  <main class="a-cuerpo">
+    <section class="a-panel">
+      <h1 class="a-titulo">No se pudo conectar con la computadora</h1>
+      <p class="a-motivo" id="s-motivo">La computadora no responde.</p>
+      <p class="a-nota" id="s-pc" hidden></p>
+    </section>
+
+    <section class="a-panel">
+      <h2>Revise que:</h2>
+      <ul class="a-lista">
+        <li>El teléfono esté en la <b>misma red WiFi</b> que la computadora.</li>
+        <li>La computadora esté encendida y <b>PuntoVenta.exe</b> esté abierto.</li>
+        <li>La opción <b>“Usar teléfono como lector”</b> esté activada (Configuración → Lector de códigos).</li>
+        <li>La cajera tenga la <b>sesión iniciada</b> en la caja.</li>
+      </ul>
+    </section>
+
+    <button type="button" class="a-btn a-btn-primario a-btn-enorme" id="s-reintentar">REINTENTAR</button>
+    <p class="a-cuenta" id="s-cuenta" role="status"></p>
+
+    <button type="button" class="a-btn" id="s-otra">Conectar a otra computadora</button>
+    <p class="a-nota">Use “Conectar a otra computadora” si cambió de computadora, si la caja generó un código
+      nuevo o si la dirección de la computadora cambió: se vuelve a escanear su código QR.</p>
+  </main>
+  <script src="puente.js"></script>
+  <script src="sin-conexion.js"></script>
+</body>
+</html>

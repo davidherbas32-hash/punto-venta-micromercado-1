@@ -1,7 +1,9 @@
 /* Página del teléfono: usa la cámara como lector de códigos y envía cada código a la caja.
    Se abre desde el QR que muestra la computadora: https://<IP>:8766/movil.html?k=<TOKEN>
    Cada lectura: POST /__movil/escaneo  { k, codigo, cantidad }  → 204 enviado / 401 token no válido.
-   Decodifica con BarcodeDetector (Chrome para Android) o, si no existe, con ZXing (js/vendor). */
+   Decodifica con BarcodeDetector (Chrome para Android) o, si no existe, con ZXing (js/vendor).
+   Dentro de la app de Android "Lector Punto de Venta" (window.AndroidApp, agente "LectorPuntoVenta/")
+   no se muestran los pasos del navegador y se puede volver a escanear el QR de la computadora. */
 'use strict';
 
 (function () {
@@ -20,6 +22,7 @@
   var cantidad = 1;
   var tokenMalo = false;
   var audio = null;
+  var EN_APP = !!(window.AndroidApp && window.AndroidApp.postMessage) || /LectorPuntoVenta\//.test(navigator.userAgent || '');
 
   function $(id) { return document.getElementById(id); }
 
@@ -33,6 +36,19 @@
     var el = $('m-alerta');
     el.hidden = !html;
     el.innerHTML = html || '';
+  }
+
+  /* ---------- App de Android ---------- */
+  function app(accion) {
+    if (!window.AndroidApp || !window.AndroidApp.postMessage) return false;
+    window.AndroidApp.postMessage(JSON.stringify({ accion: accion }));
+    return true;
+  }
+
+  // Botón dentro de la alerta que pide a la app volver a la pantalla de escanear el QR.
+  function botonApp(texto, accion) {
+    if (!EN_APP) return '';
+    return '<br><button type="button" class="m-btn m-btn-primario m-btn-app" data-app="' + accion + '">' + esc(texto) + '</button>';
   }
 
   function esc(s) {
@@ -56,7 +72,14 @@
     } catch (e) { /* sin sonido */ }
   }
 
-  function vibrar(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* sin vibración */ } }
+  function vibrar(ms) {
+    // En la app vibra el propio Android (el navegador lo bloquea hasta el primer toque).
+    if (EN_APP && window.AndroidApp && window.AndroidApp.postMessage) {
+      window.AndroidApp.postMessage(JSON.stringify({ accion: 'vibrar', patron: ms }));
+      return;
+    }
+    try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* sin vibración */ }
+  }
 
   /* ---------- Envío a la computadora ---------- */
   function historial(codigo, cant, ok, msg) {
@@ -110,7 +133,8 @@
       if (r.status === 401) {
         tokenMalo = true;
         alerta('<strong>Vuelva a escanear el código QR de la computadora.</strong><br>' +
-          'El enlace ya no es válido (la caja generó uno nuevo o se apagó la opción).');
+          'El enlace ya no es válido (la caja generó uno nuevo o se apagó la opción).' +
+          botonApp('Escanear el nuevo código QR', 'reconectar'));
         estado('Enlace vencido', 'error');
         historial(codigo, cant, false, 'Enlace vencido');
       } else {
@@ -208,7 +232,12 @@
   /* ---------- Cámara ---------- */
   function sinCamara(err) {
     var nombre = err && err.name;
-    if (nombre === 'NotAllowedError' || nombre === 'SecurityError') {
+    if (EN_APP && (nombre === 'NotAllowedError' || nombre === 'SecurityError')) {
+      alerta('<strong>No hay permiso para usar la cámara.</strong><br>' +
+        'Toque “Encender cámara” y elija <b>Permitir</b>. Si no aparece la pregunta: Ajustes del teléfono → ' +
+        'Aplicaciones → Lector Punto de Venta → Permisos → Cámara → Permitir.<br>Mientras tanto puede escribir los códigos a mano.' +
+        botonApp('⚙ Abrir los permisos de la app', 'ajustes'));
+    } else if (nombre === 'NotAllowedError' || nombre === 'SecurityError') {
       alerta('<strong>No hay permiso para usar la cámara.</strong><br>' +
         'Toque el ícono a la izquierda de la dirección (candado, ⓘ o la ✖ roja) → <b>Permisos</b> → <b>Cámara</b> → <b>Permitir</b>, ' +
         'y vuelva a cargar la página.<br>' +
@@ -226,6 +255,10 @@
   }
 
   function iniciarCamara() {
+    if (EN_APP && (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)) {
+      sinCamara({ message: 'Este teléfono no permite usar la cámara en la app.' });
+      return;
+    }
     if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       alerta('<strong>La cámara solo funciona en una conexión segura (https).</strong><br>' +
         'Abra la dirección que muestra la computadora, que empieza con <b>https://</b>. Si aparece ' +
@@ -295,13 +328,36 @@
       enviar(codigo).then(function (ok) { if (ok) { input.value = ''; pitar(true); } });
     });
     document.addEventListener('visibilitychange', function () {
+      if (EN_APP) {
+        // En la app la cámara se libera en segundo plano y se vuelve a encender al regresar.
+        if (document.visibilityState === 'hidden') {
+          clearTimeout(temporizador);
+          if (flujo) flujo.getTracks().forEach(function (t) { t.stop(); });
+          flujo = null; pista = null; linterna = false;
+          $('m-linterna').classList.remove('activo');
+        } else if (!flujo) {
+          iniciarCamara();
+        }
+        return;
+      }
       // Al volver a la página se reanuda el análisis
       if (document.visibilityState === 'visible' && flujo && !pausado) ciclo();
     });
+    if (EN_APP) {
+      document.body.classList.add('en-app');
+      $('m-app').hidden = false;
+      $('m-cambiar').addEventListener('click', function () {
+        if (window.confirm('¿Conectar a otra computadora? Habrá que escanear su código QR.')) app('reconectar');
+      });
+      $('m-alerta').addEventListener('click', function (ev) {
+        var b = ev.target.closest('[data-app]');
+        if (b) app(b.getAttribute('data-app'));
+      });
+    }
     if (!TOKEN) {
       tokenMalo = true;
       alerta('<strong>Falta el código de conexión.</strong><br>Vuelva a escanear el código QR de la computadora ' +
-        '(en la caja: botón “📱 Conectar teléfono”).');
+        '(en la caja: botón “📱 Conectar teléfono”).' + botonApp('Escanear el nuevo código QR', 'reconectar'));
       estado('Sin conexión', 'error');
     }
     iniciarCamara();

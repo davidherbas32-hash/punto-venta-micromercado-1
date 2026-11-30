@@ -379,6 +379,52 @@ opción el acceso por la red se cierra.
 > como un teclado Bluetooth o por WiFi (busque *"barcode scanner keyboard"* en la tienda de
 > aplicaciones). Con ellas se usa la opción normal "Trabajar con lector QR / código de barras".
 
+## App de Android (Lector)
+
+En lugar del navegador del teléfono se puede usar la app **"Lector Punto de Venta"**
+(`LectorPuntoVenta.apk`). Hace lo mismo que la página del teléfono, pero no hay que aceptar
+advertencias de seguridad ni dar permisos en el navegador, y **recuerda la computadora**: después
+de la primera vez basta con abrir la app.
+
+**Instalar** (una sola vez):
+1. Pase el archivo `LectorPuntoVenta.apk` al teléfono (por WhatsApp, cable USB, Google Drive…) y
+   tóquelo para abrirlo.
+2. Android pedirá permitir **"instalar apps de fuentes desconocidas"** para la aplicación con la que
+   lo abrió (Archivos, WhatsApp, Chrome…): toque **Configuración**, active **"Permitir de esta
+   fuente"** y vuelva atrás.
+3. Toque **Instalar**. Si *Play Protect* avisa **"app desconocida"** o "app no verificada", toque
+   **Más detalles → Instalar de todas formas** (la app no está en Play Store; es solo para esta tienda).
+4. Al abrirla, permita el uso de la **cámara**.
+
+**Primera conexión:**
+1. Active el teléfono en la computadora (**Configuración → Lector de códigos → "Usar teléfono como
+   lector"**, permita el acceso en el Firewall de Windows como se explica arriba).
+2. En la caja toque **"📱 Conectar teléfono"**: aparece un código QR.
+3. Abra la app y apunte la cámara al QR. Se conecta sola y muestra el lector de códigos.
+   Si la cámara no lee el QR, toque *"¿No puede escanear? Escribir los datos a mano"* y escriba la
+   **dirección IP** de la computadora y el **código** (lo que va después de `k=` en la dirección que
+   aparece debajo del QR).
+
+Desde entonces la app abre directamente el lector de esa computadora, aunque se apague y se vuelva
+a encender. El código solo cambia si en la computadora se pulsa **"Generar nuevo código"**: entonces
+la app muestra **"Escanear el nuevo código QR"**. Para usar otra computadora toque **"Cambiar de
+computadora"** al final de la pantalla del lector. El botón *Atrás* minimiza la app (no la cierra).
+
+**Si no se conecta**, la app muestra *"No se pudo conectar con la computadora"* con el motivo y
+vuelve a intentarlo cada 5 segundos (o toque **REINTENTAR**). Revise que:
+- el teléfono esté en la **misma red WiFi** que la computadora;
+- la computadora esté encendida y **PuntoVenta.exe** abierto;
+- la opción **"Usar teléfono como lector"** esté activada;
+- la cajera tenga la **sesión iniciada** en la caja.
+
+Si la computadora cambió de dirección IP (por ejemplo, después de cambiar el router), toque
+**"Conectar a otra computadora"** y escanee otra vez el QR. Si la app avisa *"El certificado de la
+computadora cambió"* (pasa si se reinstaló el programa o se borró su carpeta de datos), toque
+**Volver a conectar** y escanee el QR; si no hubo cambios en la computadora, consulte antes: podría
+ser otro equipo haciéndose pasar por ella.
+
+Cómo compilar la app y su clave de firma: ver `android/README.md`.
+
 ## Trabajar sin lector
 
 Todo funciona también sin lector de códigos ni teléfono:
@@ -426,6 +472,7 @@ index.html          Estructura de la interfaz
 css/styles.css      Estilos (incluye estilos de impresión 80 mm)
 css/movil.css       Estilos de la página del teléfono
 movil.html          Página del teléfono como lector de códigos (servida por el lanzador en la red local)
+android/            App de Android "Lector Punto de Venta" (ver android/README.md)
 js/utils.js         Utilidades: escape HTML, dinero, fechas, modales, avisos
 js/sha256.js        SHA-256 en JavaScript puro (contraseñas)
 js/store.js         Datos y persistencia en localStorage, migraciones, permisos, ventas (incluye artículos manuales y a granel)

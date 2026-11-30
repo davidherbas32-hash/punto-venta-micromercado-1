@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Conectar con la computadora</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="a-cab">📷 Lector Punto de Venta</header>
+  <main class="a-cuerpo">
+    <ol class="a-pasos">
+      <li>En la computadora, en la caja: <b>📱 Conectar teléfono</b>.</li>
+      <li>Escanee el código QR que aparece.</li>
+    </ol>
+
+    <div class="a-alerta" id="c-alerta" role="alert" hidden></div>
+
+    <section class="a-camara" aria-label="Cámara">
+      <video id="c-video" playsinline muted autoplay></video>
+      <div class="a-marco" aria-hidden="true"></div>
+      <button type="button" class="a-btn a-btn-primario a-btn-camara" id="c-iniciar" hidden>▶ Encender cámara</button>
+    </section>
+    <p class="a-estado" id="c-estado" role="status">Preparando la cámara…</p>
+
+    <details class="a-panel" id="c-manual-panel">
+      <summary>¿No puede escanear? Escribir los datos a mano</summary>
+      <form id="c-manual" autocomplete="off" novalidate>
+        <label class="a-campo">Dirección IP de la computadora
+          <input type="text" id="c-ip" inputmode="decimal" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.20">
+        </label>
+        <label class="a-campo">Código
+          <input type="text" id="c-codigo" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="El texto después de “k=”">
+        </label>
+        <p class="a-nota">Debajo del QR, la computadora muestra una dirección como
+          <code>https://192.168.1.20:8766/movil.html?k=<b>3f9a…</b></code>: la IP es el número del
+          medio y el código es lo que va después de <code>k=</code>.</p>
+        <p class="a-alerta" id="c-manual-error" role="alert" hidden></p>
+        <button type="submit" class="a-btn a-btn-primario" style="margin-top:.8rem">Conectar</button>
+      </form>
+    </details>
+
+    <p class="a-aviso" id="c-sin-app" hidden>Esta página es parte de la app “Lector Punto de Venta” de Android.</p>
+  </main>
+  <script src="puente.js"></script>
+  <script src="conectar.js"></script>
+</body>
+</html>

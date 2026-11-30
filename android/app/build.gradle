@@ -1,0 +1,102 @@
+import javax.inject.Inject
+
+plugins {
+    id 'com.android.application'
+}
+
+// Firma de la versión release: el almacén de claves vive FUERA del repositorio.
+//   Ruta:       propiedad -PlectorKeystore=..., variable LECTOR_KEYSTORE o ~/android-keys/lector.jks
+//   Contraseña: variable LECTOR_KEYSTORE_PASSWORD o el archivo lector.pass junto al almacén.
+//   Alias:      "lector" (o propiedad -PlectorKeyAlias=...)
+// Para actualizar la app instalada en el teléfono hay que firmar SIEMPRE con la misma clave.
+def almacen = file(findProperty('lectorKeystore') ?: System.getenv('LECTOR_KEYSTORE') ?:
+        "${System.getProperty('user.home')}/android-keys/lector.jks")
+def claveAlmacen = System.getenv('LECTOR_KEYSTORE_PASSWORD')
+if (!claveAlmacen) {
+    def archivoClave = new File(almacen.parentFile, 'lector.pass')
+    if (archivoClave.isFile()) claveAlmacen = archivoClave.text.trim()
+}
+def firmaDisponible = almacen.isFile() && claveAlmacen
+
+android {
+    namespace 'bo.puntoventa.lector'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'bo.puntoventa.lector'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+
+    signingConfigs {
+        if (firmaDisponible) {
+            release {
+                storeFile almacen
+                storePassword claveAlmacen
+                keyAlias(findProperty('lectorKeyAlias') ?: 'lector')
+                keyPassword claveAlmacen
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (firmaDisponible) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError true
+        checkReleaseBuilds true
+    }
+}
+
+if (!firmaDisponible) {
+    logger.warn("Lector: no se encontró el almacén de claves (${almacen}) o su contraseña; el APK release saldrá SIN firmar.")
+}
+
+// El lector ZXing se copia desde la aplicación web (js/vendor) al compilar,
+// así no hay dos copias en el repositorio.
+abstract class CopiarZxing extends DefaultTask {
+    @InputFiles
+    abstract ConfigurableFileCollection getFuentes()
+
+    @OutputDirectory
+    abstract DirectoryProperty getSalida()
+
+    @Inject
+    abstract FileSystemOperations getArchivos()
+
+    @TaskAction
+    void copiar() {
+        archivos.sync {
+            from(fuentes)
+            into(salida.dir('vendor'))
+        }
+    }
+}
+
+def copiarZxing = tasks.register('copiarZxing', CopiarZxing) {
+    fuentes.from(rootProject.file('../js/vendor/zxing.min.js'), rootProject.file('../js/vendor/zxing.LICENSE.txt'))
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(copiarZxing, { it.salida })
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.11.0'
+    testImplementation 'junit:junit:4.13.2'
+}

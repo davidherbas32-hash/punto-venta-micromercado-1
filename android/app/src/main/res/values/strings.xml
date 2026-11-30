@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lector Punto de Venta</string>
+    <string name="cert_titulo">Certificado distinto</string>
+    <string name="cert_mensaje">El certificado de la computadora cambió. ¿Volver a conectar?\n\nSi no reinstaló ni cambió el programa de la computadora, podría ser otro equipo haciéndose pasar por ella: consulte antes de seguir.\n\nAl volver a conectar se olvida esta computadora y hay que escanear otra vez su código QR.</string>
+    <string name="cert_reconectar">Volver a conectar</string>
+    <string name="cert_cancelar">Cancelar</string>
+    <string name="error_qr">Este código QR no es el de la computadora del punto de venta. Escanee el QR que aparece en la caja al tocar “📱 Conectar teléfono”.</string>
+    <string name="error_manual">Revise los datos: la dirección IP debe ser de la red local (por ejemplo 192.168.1.20) y el código es el texto que va después de “k=” en la dirección que muestra la computadora.</string>
+</resources>
