@@ -342,38 +342,71 @@ Con el programa de escritorio (`PuntoVenta.exe`) la cámara de un celular puede 
 enviarlos a la caja por la red WiFi. (Abriendo `index.html` directamente no está disponible.)
 
 1. El administrador activa **Configuración → Lector de códigos → "Usar teléfono como lector"**.
-2. En la cabecera aparece el botón **"📱 Conectar teléfono"** (en la caja y también en la ventana del
-   administrador). Al pulsarlo se muestra un **código QR**. La caja se conecta sola al iniciar sesión; el
-   administrador, al pulsar el botón.
+2. En la cabecera aparece el botón **"📱 Conectar teléfono"** (en la caja y en la ventana del
+   administrador). Al pulsarlo se muestra un **código QR**. Toda ventana con la sesión iniciada recibe
+   sola lo de su teléfono: no hay que pulsar nada para "activar".
 3. La primera vez, Windows puede preguntar si permite el acceso a la red de `PuntoVenta.exe`
    (**Firewall de Windows**): marque **Redes privadas** y pulse **"Permitir acceso"**. Si lo
    rechazó por error, permítalo en *Panel de control → Firewall de Windows Defender → Permitir una
    aplicación*. La red WiFi de la tienda debe estar configurada como **privada**.
-4. Conecte el teléfono a la **misma red WiFi** que la computadora, abra la **cámara** del teléfono,
-   apunte al código QR y toque el enlace.
-5. Aparecerá una advertencia de seguridad (*"La conexión no es privada"*): toque **Avanzado →
+4. Conecte el teléfono a la **misma red WiFi** que la computadora, abra la app **Lector Punto de Venta**
+   (ver abajo) o la **cámara** del teléfono, apunte al código QR y toque el enlace.
+5. En el navegador aparecerá una advertencia (*"La conexión no es privada"*): toque **Avanzado →
    Continuar** (o *"Acceder al sitio"*). Es normal: la conexión es cifrada con un certificado propio
-   de esta computadora, que no está firmado por una empresa externa.
-6. **Permita el uso de la cámara** y apunte a los códigos de barras (EAN-13, EAN-8, UPC, Code 128,
-   Code 39) o QR. Cada código leído vibra, suena y se agrega al carrito de la caja; el botón de la
-   cabecera cambia a **"📱 Teléfono conectado"**.
+   de esta computadora, que no está firmado por una empresa externa. (En la app no aparece.)
+6. **Inicie sesión en el teléfono** con su **usuario y contraseña** del Punto de Venta (los mismos de la
+   computadora) y **permita el uso de la cámara**.
 
-**En la ventana del administrador** los códigos del teléfono van a la pantalla abierta: **Ingreso de
-mercadería** (se suman al nuevo ingreso, con la cantidad elegida en el teléfono) o **Productos** (abre el
-producto o crea uno nuevo con ese código). En otras pantallas se avisa *"Abra Ingreso de mercadería o
-Productos para usar el lector"*.
+**El código QR es siempre el mismo** (también después de apagar la computadora): el teléfono lo recuerda.
+Solo cambia con **"Generar nuevo código"**, que además cierra la sesión de todos los teléfonos.
 
-**Una sola ventana recibe los códigos:** la última que activó el teléfono. Si el administrador pulsa
-"Conectar teléfono" mientras la caja lo usa (o al revés), la otra ventana deja de recibir y su botón muestra
-**"📱 Teléfono conectado a otra ventana"**; pulsándolo, vuelve a tomar el teléfono (hay que escanear de nuevo
-el código QR con el celular).
+### Inicio de sesión en el teléfono
+
+- El teléfono recuerda el **último usuario** (nunca la contraseña) y la **sesión**: al volver a abrirlo no
+  pide la contraseña hasta que la sesión vence (14 horas sin usarlo) o se reinicia el programa en la
+  computadora. Entonces muestra *"Su sesión terminó, vuelva a entrar"*.
+- **"Cerrar sesión"** (arriba a la derecha) sale en ese teléfono.
+- Mensajes: *"Usuario o contraseña incorrectos (quedan N intentos)"*; tras 5 errores, *"Bloqueado por
+  demasiados intentos. Espere 5 min."*; *"Usuario desactivado"*; *"Debe entrar primero en la computadora
+  para cambiar su contraseña"* (el administrador nuevo debe cambiar la contraseña inicial en la computadora).
+- **Cada teléfono manda solo a la ventana de su usuario.** Lo que escanea el administrador nunca llega a
+  la caja, y lo de la cajera nunca llega al administrador. En la cabecera de cada ventana se ve qué
+  teléfono está conectado (**"📱 Moto G conectado"**).
+
+### Cajera/Cajero: "Cobrar"
+
+- Cada código leído vibra, suena y se agrega al **carrito de su caja** (si la ventana estaba en otra
+  pantalla, pasa sola a **Venta**). Los productos a granel piden los kg en la computadora.
+- El teléfono muestra el **carrito** (productos, cantidades, total), **"Caja: abierta / cerrada"** y
+  **"Computadora: conectada / sin conexión"**.
+- **COBRAR** hace lo mismo que **F1** en la computadora: registra la venta con el método de pago y el monto
+  recibido que estén elegidos en la pantalla de venta (efectivo exacto si no se escribió el monto) y muestra
+  el ticket en la computadora para imprimirlo. El teléfono muestra *"Venta registrada ✓"* con el total.
+  Si la caja está cerrada o falta algo (por ejemplo, el cliente para el crédito), el teléfono lo avisa.
+- **Quitar último** quita el último producto agregado; **Vaciar** (pide confirmación) vacía el carrito.
+
+### Administrador: "Ingresar productos"
+
+- Los códigos van a **Ingreso de mercadería** (si la ventana estaba en otra pantalla, pasa sola a esa
+  pantalla), con la cantidad elegida en el teléfono. Si la ventana está en **Productos**, el código abre
+  el producto (o el formulario de producto nuevo con ese código).
+- El teléfono muestra la **lista del ingreso** (producto, cantidad, costo, total) y el **último producto**
+  leído con su stock actual, o *"Código XXX no existe — créelo en la computadora"* (la computadora ofrece
+  crearlo).
+- **REGISTRAR INGRESO** (pide confirmación en el teléfono) guarda el ingreso y actualiza el stock sin
+  preguntar otra vez en la computadora. **Vaciar lista** quita todo el ingreso en curso.
+
+Si el mismo usuario tiene **dos ventanas** abiertas, recibe la última que se abrió; la otra muestra
+**"📱 Teléfono conectado a otra ventana"** y, pulsándolo, vuelve a recibir. Usuarios distintos no se
+molestan entre sí.
 
 En el teléfono también hay botones de **cantidad** (x2, x3, x5… para el próximo código), un campo
 para **escribir el código a mano**, **linterna** (si el teléfono la tiene) y la lista de códigos
 enviados. El mismo código no se repite si se lee dos veces en menos de 2 segundos.
-Si el teléfono muestra *"Vuelva a escanear el código QR de la computadora"*, el enlace venció (la
-caja generó un código nuevo o se apagó la opción): escanee otra vez el QR de la caja. Al apagar la
-opción el acceso por la red se cierra.
+Si el teléfono muestra *"Vuelva a escanear el código QR de la computadora"*, el código cambió (se pulsó
+"Generar nuevo código") o se apagó la opción. Al apagar la opción el acceso por la red se cierra; al cerrar
+sesión en una ventana, el acceso sigue abierto para las demás (el teléfono de ese usuario muestra
+*"Abra sesión como … en la computadora"*).
 
 > **Alternativa:** hay aplicaciones gratuitas que convierten el celular en un lector que "escribe"
 > como un teclado Bluetooth o por WiFi (busque *"barcode scanner keyboard"* en la tienda de
@@ -383,8 +416,9 @@ opción el acceso por la red se cierra.
 
 En lugar del navegador del teléfono se puede usar la app **"Lector Punto de Venta"**
 (`LectorPuntoVenta.apk`). Hace lo mismo que la página del teléfono, pero no hay que aceptar
-advertencias de seguridad ni dar permisos en el navegador, y **recuerda la computadora**: después
-de la primera vez basta con abrir la app.
+advertencias de seguridad ni dar permisos en el navegador, y **recuerda la computadora y la sesión**:
+después de la primera vez basta con abrir la app. El inicio de sesión (usuario y contraseña) y los modos
+**Cobrar** / **Ingresar productos** son los mismos que en el navegador (ver arriba).
 
 **Instalar** (una sola vez):
 1. Pase el archivo `LectorPuntoVenta.apk` al teléfono (por WhatsApp, cable USB, Google Drive…) y
@@ -399,8 +433,9 @@ de la primera vez basta con abrir la app.
 **Primera conexión:**
 1. Active el teléfono en la computadora (**Configuración → Lector de códigos → "Usar teléfono como
    lector"**, permita el acceso en el Firewall de Windows como se explica arriba).
-2. En la caja toque **"📱 Conectar teléfono"**: aparece un código QR.
-3. Abra la app y apunte la cámara al QR. Se conecta sola y muestra el lector de códigos.
+2. En la computadora toque **"📱 Conectar teléfono"**: aparece un código QR.
+3. Abra la app y apunte la cámara al QR. Se conecta sola y pide **usuario y contraseña**: la cajera
+   entra con el suyo para cobrar; el administrador, con el suyo para ingresar productos.
    Si la cámara no lee el QR, toque *"¿No puede escanear? Escribir los datos a mano"* y escriba la
    **dirección IP** de la computadora y el **código** (lo que va después de `k=` en la dirección que
    aparece debajo del QR).
@@ -415,7 +450,8 @@ vuelve a intentarlo cada 5 segundos (o toque **REINTENTAR**). Revise que:
 - el teléfono esté en la **misma red WiFi** que la computadora;
 - la computadora esté encendida y **PuntoVenta.exe** abierto;
 - la opción **"Usar teléfono como lector"** esté activada;
-- la cajera tenga la **sesión iniciada** en la caja.
+- la persona tenga la **sesión iniciada** con su usuario en la computadora (si no, el teléfono muestra
+  *"Abra sesión como … en la computadora"*).
 
 Si la computadora cambió de dirección IP (por ejemplo, después de cambiar el router), toque
 **"Conectar a otra computadora"** y escanee otra vez el QR. Si la app avisa *"El certificado de la
@@ -478,8 +514,8 @@ js/sha256.js        SHA-256 en JavaScript puro (contraseñas)
 js/store.js         Datos y persistencia en localStorage, migraciones, permisos, ventas (incluye artículos manuales y a granel)
 js/persistencia.js  Guardado en la base de datos del lanzador (/__datos), revisión y reintentos
 js/lector.js        Lector de códigos QR / barras: detección de escaneo, foco, sonido y QR con URL/JSON
-js/telefono.js      Teléfono como lector (caja y administrador): activar, código QR, recepción de escaneos y una sola ventana a la vez
-js/movil.js         Página del teléfono: cámara, decodificación, envío de códigos
+js/telefono.js      Teléfono como lector (caja y administrador): código QR, escaneos y acciones de su usuario, pantalla para el teléfono
+js/movil.js         Página del teléfono: inicio de sesión, cámara, envío de códigos, carrito/ingreso y botones COBRAR / REGISTRAR INGRESO
 js/vendor/          zxing.min.js (@zxing/library, Apache 2.0) y qrcode.js (qrcode-generator, MIT), con sus licencias
 js/xlsx.js          Generador de archivos Excel (.xlsx) sin librerías
 js/auth.js          Inicio de sesión, roles, permisos y bloqueo por intentos fallidos
