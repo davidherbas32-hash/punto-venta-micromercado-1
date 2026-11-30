@@ -8,7 +8,10 @@ package main
 // Los datos del negocio (/__datos) nunca se exponen en la red.
 //
 // Rutas locales (127.0.0.1:8765, cabecera X-PuntoVenta: 1):
-//   POST /__movil/activar     -> {"urls":[...], "token":"..."}; reinicia la cola
+//   POST /__movil/activar {"nuevo":bool} -> {"urls":[...], "token":"..."}; reinicia la cola.
+//        El token se guarda en movil-token.txt y se mantiene entre usos para que el
+//        teléfono (o la app de Android) recuerde la conexión; con "nuevo": true se cambia
+//        y los teléfonos conectados deben volver a escanear el QR.
 //   POST /__movil/desactivar  -> 204; cierra el servidor de red
 //   GET  /__movil/escaneos?desde=N -> espera hasta 25 s:
 //        {"ultimo":M,"escaneos":[{"n":1,"codigo":"...","cantidad":1}]}
@@ -86,7 +89,11 @@ func (p *puenteMovil) registrar(mux *http.ServeMux) {
 			http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
 			return
 		}
-		urls, token, err := p.activar()
+		var cuerpo struct {
+			Nuevo bool `json:"nuevo"`
+		}
+		json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&cuerpo)
+		urls, token, err := p.activar(cuerpo.Nuevo)
 		if err != nil {
 			log.Println("No se pudo activar el teléfono:", err)
 			http.Error(w, "No se pudo abrir el puerto "+strconv.Itoa(puertoMovil)+": "+err.Error(), http.StatusInternalServerError)
@@ -146,12 +153,10 @@ func (p *puenteMovil) responder(w http.ResponseWriter, ultimo int, es []escaneo)
 	json.NewEncoder(w).Encode(map[string]any{"ultimo": ultimo, "escaneos": es})
 }
 
-func (p *puenteMovil) activar() ([]string, string, error) {
+func (p *puenteMovil) activar(nuevo bool) ([]string, string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	b := make([]byte, 16)
-	rand.Read(b)
-	p.token = hex.EncodeToString(b)
+	p.token = p.tokenGuardado(nuevo)
 	p.cola = nil // los escaneos anteriores a la activación no cuentan
 	if p.srv == nil {
 		cert, err := p.certificado()
@@ -258,6 +263,28 @@ func (p *puenteMovil) recibir(w http.ResponseWriter, r *http.Request) {
 	close(p.aviso)
 	p.aviso = make(chan struct{})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// tokenGuardado devuelve el código de conexión guardado, o crea uno nuevo si no hay
+// o si se pide uno nuevo.
+func (p *puenteMovil) tokenGuardado(nuevo bool) string {
+	archivo := filepath.Join(p.carpeta, "movil-token.txt")
+	if !nuevo {
+		if b, err := os.ReadFile(archivo); err == nil {
+			if t := strings.TrimSpace(string(b)); len(t) == 32 {
+				if _, err := hex.DecodeString(t); err == nil {
+					return t
+				}
+			}
+		}
+	}
+	b := make([]byte, 16)
+	rand.Read(b)
+	t := hex.EncodeToString(b)
+	if err := os.WriteFile(archivo, []byte(t), 0o600); err != nil {
+		log.Println("No se pudo guardar el código del teléfono:", err)
+	}
+	return t
 }
 
 // certificado carga o crea un certificado autofirmado para la red local.

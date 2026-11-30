@@ -4,7 +4,9 @@
    códigos van a Ingreso de mercadería o a Productos). Solo una ventana recibe los escaneos: la última
    que activó. Al activar, avisa a las demás ventanas por localStorage ('pos_movil_dueno', evento
    'storage') y estas dejan de escuchar y muestran "Teléfono conectado a otra ventana".
-   - POST /__movil/activar   → { urls: ["https://IP:8766/movil.html?k=TOKEN", …], token }
+   - POST /__movil/activar {nuevo} → { urls: ["https://IP:8766/movil.html?k=TOKEN", …], token }
+     El código (token) se mantiene entre sesiones para que el teléfono/la app lo recuerden;
+     solo cambia con "Generar nuevo código" (nuevo: true).
      Abre el acceso por la red local y reinicia la cola de escaneos (el token anterior deja de valer).
    - GET  /__movil/escaneos?desde=N → espera hasta 25 s → { ultimo, escaneos: [{ n, codigo, cantidad }] }
      Cada escaneo se agrega al carrito igual que con un lector (respetando la cantidad).
@@ -138,12 +140,13 @@ var Telefono = (function () {
   function refrescarDialogo() { if (dialogoAbierto()) dialogo(); }
 
   /* ---------- Servidor ---------- */
-  function activar() {
+  /** nuevo = true: el servidor cambia el código (los teléfonos conectados deben volver a escanear el QR). */
+  function activar(nuevo) {
     var mia = ++sesion;
     activo = false;
     error = '';
     otraVentana = false;
-    return fetch('/__movil/activar', { method: 'POST', headers: CABECERAS, body: '{}', cache: 'no-store' }).then(function (r) {
+    return fetch('/__movil/activar', { method: 'POST', headers: CABECERAS, body: JSON.stringify({ nuevo: !!nuevo }), cache: 'no-store' }).then(function (r) {
       if (!r.ok) return r.text().then(function (t) { throw new Error(t.trim() || ('respuesta ' + r.status)); });
       return r.json();
     }).then(function (d) {
@@ -248,7 +251,7 @@ var Telefono = (function () {
       .catch(function (err) { console.warn('[Telefono] No se pudo desactivar.', err && err.message ? err.message : ''); });
   }
 
-  function reactivar() { detener(); activar(); refrescarDialogo(); }
+  function reactivar() { detener(); activar(true); refrescarDialogo(); }
 
   /** Arranca o detiene según la configuración y la sesión (se llama desde App.actualizarEstado). */
   function actualizar() {
