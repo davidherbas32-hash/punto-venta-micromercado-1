@@ -95,10 +95,15 @@ var Productos = (function () {
         f.precioCompra.addEventListener('input', margen);
         f.precioVenta.addEventListener('input', margen);
         margen();
-        // Evitar que el Enter del lector de códigos envíe el formulario
+        // Evitar que el Enter del lector de códigos envíe el formulario; de un QR (URL o JSON) se toma el código
+        var limpiarCodigo = function () {
+          var c = Lector.extraerCodigo(f.codigo.value);
+          if (c !== f.codigo.value) f.codigo.value = c;
+        };
         f.codigo.addEventListener('keydown', function (ev) {
-          if (ev.key === 'Enter') { ev.preventDefault(); f.nombre.focus(); }
+          if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); limpiarCodigo(); f.nombre.focus(); }
         });
+        f.codigo.addEventListener('change', limpiarCodigo);
       },
       botones: [
         { texto: 'Cancelar' },

@@ -22,7 +22,7 @@ Hecha con HTML, CSS y JavaScript puro, sin dependencias externas ni paso de comp
 
 > **Importante:** abriendo `index.html` directamente, los datos quedan guardados solo en el
 > navegador y equipo donde se usa. Con la versión de escritorio (`PuntoVenta.exe`) además se
-> guarda una copia automática en un archivo (ver más abajo). Exporte respaldos periódicamente
+> guarda todo en una base de datos SQLite que resiste cortes de luz (ver **Datos y cortes de luz**). Exporte respaldos periódicamente
 > desde **Configuración**.
 
 > **Fusión con MICROMARK PRO:** esta versión incorpora las funciones del antiguo sistema de
@@ -91,8 +91,8 @@ Según el rol del usuario se abre una de dos ventanas completamente separadas:
   el ítem del carrito, **Enter** en el buscador agrega el producto y **F2** enfoca el buscador.
   Los botones muestran su tecla: "COBRAR (F1)", "QUITAR ITEM (Supr)", "LIMPIAR TODO (Esc)".
 - Búsqueda de productos por **nombre, categoría o código de barras**.
-- Compatible con **lectores de código de barras USB**: al escanear (el lector envía *Enter*)
-  el producto se agrega directamente al carrito.
+- Compatible con **lectores de código de barras y QR** (USB o Bluetooth en modo teclado): al
+  escanear el producto se agrega directamente al carrito. Ver **Lector de códigos (QR / barras)**.
 - Si escribe un nombre y presiona *Enter*, se agrega el primer resultado
   (use las flechas ↑ ↓ para elegir otro).
 - Filtro rápido por categoría y grilla de productos con indicador de stock bajo/agotado.
@@ -206,6 +206,51 @@ pueden sumar y ordenar en Excel, LibreOffice o Google Sheets.
 - **Reiniciar datos** con doble confirmación (escribir `BORRAR`), con opción de
   volver a cargar los productos de ejemplo. Las cuentas de usuario se conservan.
 
+## Lector de códigos (QR / barras)
+
+En **Configuración → Lector de códigos (QR / barras)** el administrador activa
+**"Trabajar con lector QR / código de barras"** (viene desactivado). La opción se aplica en la
+pantalla de venta de las cajeras, que ven **"Lector: activo"** en la cabecera.
+
+**Requisito:** un lector **USB o Bluetooth configurado en modo teclado (HID)**, que "escribe"
+el código y termina con *Enter* (o *Tab*). La cámara de la computadora **no** se usa para leer
+códigos (Chrome y Edge para Windows no traen el lector de códigos por cámara).
+
+Con el lector activado, en la pantalla de venta:
+- **El buscador mantiene el foco**: después de agregar, cobrar o hacer clic en un área vacía,
+  el cursor vuelve al buscador. No se le quita el foco a una ventana abierta (modal) ni a un
+  campo en el que se está escribiendo (descuento, recibido, cantidad, cliente).
+- **El escaneo se detecta aunque el cursor esté en otro campo**: los caracteres que llegan muy
+  seguidos (menos de ~40 ms entre uno y otro, configurable), con un largo mínimo (3 por defecto)
+  y terminados en *Enter* o *Tab*, se toman como un código y se agrega el producto. Lo que el
+  lector escribió en ese otro campo se borra. La escritura a mano, más lenta, no se confunde
+  con un escaneo.
+- **Código no encontrado:** se muestra un aviso visible *"Código no encontrado: XXX"* con un
+  tono de error. No se hace nada más (la cajera avisa al administrador para cargar el producto).
+- Si se escanea con el ticket de la venta anterior en pantalla, el ticket se cierra y empieza la
+  siguiente venta.
+
+Opciones:
+- **Agregar automáticamente al escanear** (activada): si se desactiva, el código queda en el
+  buscador y se agrega con *Enter*.
+- **Sonido al escanear** (activada): pitido corto al agregar; dos tonos graves si no se encontró.
+- **El lector termina el código con:** *Enter* o *Tab* (según cómo esté configurado el lector).
+- **Cantidad con multiplicador** (activada): escriba `3*` y luego escanee para agregar 3 unidades
+  (también acepta decimales, `1.5*`).
+- **Largo mínimo del código** y **máximo de milisegundos entre caracteres** (para lectores lentos).
+- **Códigos QR con más información:** si el QR contiene una dirección web, se usa su parámetro
+  `codigo`, `code` o `id` (por ejemplo `https://tienda.bo/p?codigo=7771234000011`); si contiene
+  JSON, su campo `codigo`, `code` o `id` (por ejemplo `{"codigo":"7771234000011"}`). Si no, se usa
+  el texto leído tal cual.
+- **Probar lector:** escanee en el recuadro y verá el texto recibido, el código extraído, la
+  velocidad (ms por carácter), si se detectó como lector y si coincide con un producto.
+
+En el formulario de producto el campo **Código de barras** también acepta el lector: el *Enter*
+final pasa al campo Nombre sin guardar el formulario, y de un QR se toma el código.
+
+> Si el lector escribe caracteres equivocados (por ejemplo en direcciones web o JSON de un QR),
+> configure el lector y Windows con la misma distribución de teclado (Español o EE. UU.).
+
 ## Atajos de teclado
 
 | Tecla | Acción |
@@ -242,7 +287,8 @@ css/styles.css      Estilos (incluye estilos de impresión 80 mm)
 js/utils.js         Utilidades: escape HTML, dinero, fechas, modales, avisos
 js/sha256.js        SHA-256 en JavaScript puro (contraseñas)
 js/store.js         Datos y persistencia en localStorage, migraciones, productos de ejemplo, permisos
-js/persistencia.js  Copia automática en archivo cuando corre en el lanzador (/__datos)
+js/persistencia.js  Guardado en la base de datos del lanzador (/__datos), revisión y reintentos
+js/lector.js        Lector de códigos QR / barras: detección de escaneo, foco, sonido y QR con URL/JSON
 js/xlsx.js          Generador de archivos Excel (.xlsx) sin librerías
 js/auth.js          Inicio de sesión, roles, permisos y bloqueo por intentos fallidos
 js/ticket.js        Generación e impresión del ticket
@@ -266,27 +312,63 @@ js/app.js           Inicio de sesión, navegación, atajos de teclado y arranque
 `main.go` es un lanzador que incrusta la aplicación en un solo archivo `PuntoVenta.exe`.
 Al abrirlo, sirve la app en `http://127.0.0.1:8765` y la muestra en una ventana propia de
 Microsoft Edge (o Google Chrome). Se cierra solo al cerrar la ventana. Si algo falla, revise `%LOCALAPPDATA%\PuntoVentaMicromercado\registro.txt`. Los datos se guardan en
-`%LOCALAPPDATA%\PuntoVentaMicromercado\perfil`.
+la base de datos `%LOCALAPPDATA%\PuntoVentaMicromercado\puntoventa.db` (y el perfil del
+navegador en `%LOCALAPPDATA%\PuntoVentaMicromercado\perfil`).
 
-### Copia automática de los datos en un archivo
+### Datos y cortes de luz
+
+Con `PuntoVenta.exe` todos los datos se guardan en una **base de datos SQLite** en el disco:
+
+```
+%LOCALAPPDATA%\PuntoVentaMicromercado\puntoventa.db
+```
+
+- **Cada venta se escribe en el disco en el mismo momento en que se cobra.** Lo mismo pasa al
+  anular una venta, abrir o cerrar una caja, ingresar mercadería, finalizar un conteo físico y
+  crear usuarios o cambiar contraseñas. Los demás cambios se guardan en menos de un segundo.
+- Por eso, **si se corta la luz y la computadora se apaga, al volver a encenderla todas las
+  ventas cobradas siguen ahí.** Solo se pierde la venta que todavía estaba en el carrito sin
+  cobrar.
+- La base de datos usa el modo seguro de SQLite (registro WAL con escritura completa al disco):
+  el programa confirma un cambio recién cuando ya está escrito, y un corte a mitad de una
+  escritura no daña lo guardado antes. Al abrir, el programa revisa la base de datos; si
+  estuviera dañada, la aparta y recupera la última copia de seguridad (avisando con un mensaje).
+- **Copias de seguridad automáticas** en la carpeta `copias`
+  (`%LOCALAPPDATA%\PuntoVentaMicromercado\copias`): cada 15 minutos y al cerrar el programa. Se
+  guardan las últimas 96 y además una por día durante 60 días.
+- Si tenía datos de una versión anterior (`datos.json`), pasan solos a la base de datos.
+- En la cabecera de las dos ventanas se ve el estado del guardado: **"Guardado ✓"** (verde),
+  **"Guardando…"** o **"Sin conexión con la base de datos — reintentando"** (rojo). En ese último
+  caso puede seguir trabajando: los cambios quedan en la computadora y se envían solos apenas la
+  base de datos responda (reintenta cada 1, 2, 5 y luego 10 segundos).
+- Aun así, exporte un respaldo desde **Configuración** de vez en cuando y guárdelo en otro lugar
+  (memoria USB, correo).
+
+### Contrato entre la app y el lanzador (`/__datos`)
 
 Cuando la app corre dentro del lanzador (dirección `http://127.0.0.1:8765`), además de
-`localStorage` guarda todos los datos en un archivo administrado por el lanzador
-(`js/persistencia.js`). Contrato entre la app y el lanzador:
+`localStorage` guarda todos los datos en la base de datos del lanzador (`js/persistencia.js`):
 
 - Todas las peticiones llevan la cabecera `X-PuntoVenta: 1` (sin ella el lanzador responde 403).
+- Formato (igual que el respaldo): `{ "app", "rev", "exportado", "datos": { …, "rev" } }`.
+  **`datos.rev`** es la revisión: un número que aumenta en 1 con cada cambio (se repite en la
+  raíz como `rev`). Datos anteriores sin revisión cuentan como 0.
 - Al abrir, **antes** de mostrar el inicio de sesión: `GET /__datos`.
-  - `200` → JSON con el estado completo (mismo formato que el respaldo `{ app, exportado, datos }`).
-    Es la fuente de verdad: se copia a `localStorage`.
-  - `204` → todavía no hay archivo: la app envía su estado actual.
-- Después de cada cambio, agrupando ~1 segundo: `PUT /__datos` con
-  `Content-Type: application/json` y el estado completo.
+  - `200` → JSON con el estado completo. Si la revisión guardada en el navegador es **mayor**
+    (el último envío no llegó al disco), se conservan los datos del navegador y se envían a la
+    base de datos; si no, la base de datos manda y se copia a `localStorage`.
+  - `204` → todavía no hay datos: la app envía su estado actual.
+  - Si falla, la app arranca con los datos del navegador y reintenta la lectura; no envía nada
+    hasta poder leer la base de datos.
+- Después de cada cambio: `PUT /__datos` con `Content-Type: application/json` y el estado
+  completo más reciente. Las operaciones críticas se envían al instante; las demás agrupando
+  ~150 ms. El lanzador responde `204` cuando el cambio ya está en disco. Si falla, se reintenta
+  hasta lograrlo (nunca se descartan cambios). Un `409` (revisión rechazada) detiene los envíos.
 - Al cerrar u ocultar la ventana se envían los cambios pendientes (`fetch` con `keepalive`;
   el lanzador acepta también `POST`).
-- Si el lanzador no responde o da error, la app sigue funcionando con `localStorage` (solo deja
-  un aviso en la consola) y no sobrescribe el archivo en esa sesión.
 
-Abriendo `index.html` con doble clic (`file://`) esta copia no se usa.
+Abriendo `index.html` con doble clic (`file://`) no hay base de datos: los datos quedan solo en
+el navegador.
 
 Para compilarlo (requiere Go 1.24+):
 

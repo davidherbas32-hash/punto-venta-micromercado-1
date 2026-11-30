@@ -46,6 +46,8 @@
       <div class="cab-titulo">
         <span class="cab-icono" id="cab-icono" aria-hidden="true">🛡️</span>
         <strong id="cab-titulo">Panel de Administración</strong>
+        <span class="cab-lector" id="cab-lector" title="Lector de códigos (QR / barras) activado en Configuración" hidden>Lector: activo</span>
+        <span class="cab-sync" id="cab-sync" role="status" aria-live="polite" hidden></span>
       </div>
       <div class="cab-usuario">
         <span class="cab-avatar" aria-hidden="true">👤</span>
@@ -103,6 +105,7 @@
                      placeholder="Escanee el código de barras o escriba el nombre (F2)"
                      aria-label="Buscar producto">
             </div>
+            <div class="aviso-lector" id="pos-aviso-lector" role="alert" hidden></div>
             <div class="filtros-cat" id="pos-categorias"></div>
             <div class="grilla-productos" id="pos-productos"></div>
           </div>
@@ -457,6 +460,28 @@
             </div>
             <p class="nota" id="config-info"></p>
           </div>
+
+          <div class="panel" id="config-lector">
+            <h2>Lector de códigos (QR / barras)</h2>
+            <p class="nota">Para lectores USB o Bluetooth configurados en modo teclado (HID). Las opciones se aplican
+              en la pantalla de venta de las cajeras y se guardan al cambiarlas.</p>
+            <label class="check interruptor"><input type="checkbox" name="activo"> <strong>Trabajar con lector QR / código de barras</strong></label>
+            <div class="lector-opciones" id="lector-opciones">
+              <label class="check"><input type="checkbox" name="autoAgregar"> <span>Agregar automáticamente al escanear</span></label>
+              <label class="check"><input type="checkbox" name="sonido"> <span>Sonido al escanear</span></label>
+              <label class="check"><input type="checkbox" name="multiplicador"> <span>Cantidad con multiplicador (escriba <kbd>3*</kbd> y escanee para agregar 3 unidades)</span></label>
+              <div class="fila-campos">
+                <label>El lector termina el código con
+                  <select name="sufijo"><option value="Enter">Enter</option><option value="Tab">Tab</option></select></label>
+                <label>Largo mínimo del código <input type="number" name="minLargo" min="1" max="50" step="1"></label>
+                <label>Máx. ms entre caracteres <input type="number" name="msMax" min="10" max="200" step="1"></label>
+              </div>
+            </div>
+            <h2 class="separado">Probar lector</h2>
+            <label>Haga clic en el recuadro y escanee un código
+              <input type="text" id="lector-prueba" class="input-grande" autocomplete="off" spellcheck="false" placeholder="Escanee aquí…"></label>
+            <div class="lector-resultado" id="lector-resultado" aria-live="polite"></div>
+          </div>
         </div>
       </section>
     </main>
@@ -482,6 +507,7 @@
   <script src="js/auth.js"></script>
   <script src="js/ticket.js"></script>
   <script src="js/pos.js"></script>
+  <script src="js/lector.js"></script>
   <script src="js/productos.js"></script>
   <script src="js/ventas.js"></script>
   <script src="js/caja.js"></script>

@@ -81,13 +81,13 @@ var POS = (function () {
 
   function agregar(id, cantidad) {
     var p = DB.producto(id);
-    if (!p) return;
+    if (!p) return false;
     cantidad = cantidad || 1;
     var it = enCarrito(id);
     var nueva = U.r3((it ? it.cantidad : 0) + cantidad);
     if (nueva > p.stock) {
       U.toast('Stock insuficiente de "' + p.nombre + '" (disponible: ' + U.fmtCant(p.stock) + ').', 'error');
-      return;
+      return false;
     }
     if (it) {
       it.cantidad = nueva;
@@ -99,6 +99,7 @@ var POS = (function () {
     }
     seleccionado = id;
     renderCarrito();
+    return true;
   }
 
   function fijarCantidad(id, cantidad) {
@@ -309,7 +310,7 @@ var POS = (function () {
     U.modal({
       titulo: titulo,
       ancho: '420px',
-      html: '<div class="ticket-previa">' + Ticket.html(venta) + '</div>',
+      html: '<div class="ticket-previa ticket-venta-nueva">' + Ticket.html(venta) + '</div>',
       botones: [
         { texto: 'Nueva venta (Esc)', clase: '' },
         { texto: '🖨 Imprimir ticket', clase: 'primario', accion: function () { Ticket.imprimir(venta); return false; } }
@@ -328,13 +329,74 @@ var POS = (function () {
     renderTotales();
   }
 
+  /* ---------- Lector de códigos ---------- */
+  /** "3*" (o "1.5*") al inicio: cantidad con multiplicador. Devuelve { cantidad, resto } o null. */
+  function multiplicador(texto) {
+    var m = /^\s*(\d+(?:[.,]\d+)?)\s*\*\s*(.*)$/.exec(texto || '');
+    if (!m) return null;
+    var c = U.r3(parseFloat(m[1].replace(',', '.')));
+    return c > 0 ? { cantidad: c, resto: m[2] } : null;
+  }
+
+  function avisoLector(msg) {
+    var el = U.$('#pos-aviso-lector');
+    el.textContent = msg || '';
+    el.hidden = !msg;
+  }
+
+  function buscarCodigo(texto) {
+    var codigo = Lector.extraerCodigo(texto);
+    return { codigo: codigo, producto: DB.porCodigo(codigo) || (codigo !== texto.trim() ? DB.porCodigo(texto) : null) };
+  }
+
+  /**
+   * Código recibido del lector (llamado por Lector). `prefijo` es lo que había escrito en el
+   * buscador antes de escanear (p. ej. "3*" para agregar 3 unidades).
+   */
+  function escaneado(texto, prefijo) {
+    var o = DB.lector();
+    var input = U.$('#pos-buscar');
+    var mult = o.multiplicador ? multiplicador(prefijo) : null;
+    var cantidad = mult && !mult.resto ? mult.cantidad : 1;
+    var r = buscarCodigo(texto);
+    input.value = '';
+    resaltado = 0;
+    if (!r.producto) {
+      var msg = 'Código no encontrado: ' + (r.codigo || texto.trim());
+      avisoLector(msg);
+      U.toast(msg, 'error');
+      Lector.pitar(false);
+      renderProductos();
+      input.focus();
+      return false;
+    }
+    avisoLector('');
+    var ok = true;
+    if (o.autoAgregar) {
+      ok = agregar(r.producto.id, cantidad);
+    } else {
+      // Sin agregar automáticamente: el código queda en el buscador (Enter lo agrega)
+      input.value = (cantidad !== 1 ? U.fmtCant(cantidad) + '*' : '') + r.codigo;
+    }
+    Lector.pitar(ok);
+    renderProductos();
+    input.focus();
+    return ok;
+  }
+
+  /** ¿Está abierto el ticket de la venta recién registrada? (un escaneo lo cierra) */
+  function ticketAbierto() { return U.modalAbierto() && !!U.$('#modal .ticket-venta-nueva'); }
+
   /* ---------- Eventos ---------- */
   function procesarEnter() {
     var input = U.$('#pos-buscar');
     var texto = input.value.trim();
     if (!texto) return;
+    var cantidad = 1;
+    var mult = DB.lector().activo && DB.lector().multiplicador ? multiplicador(texto) : null;
+    if (mult && mult.resto) { cantidad = mult.cantidad; texto = mult.resto.trim(); }
     // 1) Coincidencia exacta de código de barras (lectores USB envían Enter)
-    var p = DB.porCodigo(texto);
+    var p = DB.lector().activo ? buscarCodigo(texto).producto : DB.porCodigo(texto);
     if (!p) {
       // 2) Primer resultado (o el resaltado) de la búsqueda
       var lista = filtrados();
@@ -345,7 +407,8 @@ var POS = (function () {
       input.select();
       return;
     }
-    agregar(p.id, 1);
+    agregar(p.id, cantidad);
+    avisoLector('');
     input.value = '';
     resaltado = 0;
     renderProductos();
@@ -457,6 +520,7 @@ var POS = (function () {
     U.$('#pos-cliente').addEventListener('change', function () {
       clienteId = U.$('#pos-cliente').value;
       renderTotales();
+      Lector.reenfocar(true);
     });
     U.$('#pos-descuento').addEventListener('input', renderTotales);
     U.$('#pos-descuento-tipo').addEventListener('change', renderTotales);
@@ -505,6 +569,7 @@ var POS = (function () {
 
   return {
     iniciar: iniciar, mostrar: mostrar, cobrar: cobrar, refrescar: refrescar,
-    limpiar: limpiar, tieneItems: tieneItems, tecla: tecla
+    limpiar: limpiar, tieneItems: tieneItems, tecla: tecla,
+    escaneado: escaneado, ticketAbierto: ticketAbierto
   };
 })();

@@ -1,90 +1,243 @@
-/* Guardado de los datos en un archivo cuando la app corre dentro del lanzador de escritorio.
+/* Guardado de los datos en la base de datos del lanzador de escritorio (SQLite).
 
    CONTRATO con el lanzador (main.go), solo cuando location.protocol es http: o https:
    (con file:// no se hace nada y los datos quedan únicamente en localStorage):
 
    - Todas las peticiones llevan la cabecera  X-PuntoVenta: 1  (sin ella el servidor responde 403;
      así otras páginas web no pueden leer ni escribir los datos del servidor local).
+   - Cuerpo (GET 200 y PUT/POST): el estado completo, en el mismo formato que el respaldo:
+         { "app": "pos-micromercado", "rev": N, "exportado": "ISO-8601", "datos": { ..., "rev": N, ... } }
+     REVISIÓN: la ruta estable es  datos.rev  (entero ≥ 0). Aumenta en 1 con cada guardado
+     (DB.guardar). Se repite en la raíz ("rev") con el mismo valor solo por comodidad del servidor.
+     Datos anteriores sin "rev" se tratan como rev = 0.
    - Al iniciar, ANTES de cargar los datos y mostrar el inicio de sesión:
        GET /__datos
-         200 → cuerpo JSON con el estado completo, en el mismo formato que el respaldo
-               ({ app, exportado, datos }). Es la fuente de verdad: se escribe en localStorage.
-         204 → todavía no hay archivo guardado: se envía el estado actual de localStorage.
-   - Después de cada guardado (DB.guardar), con una espera de ~1 s para agrupar cambios:
+         200 → JSON con el estado completo. Si la revisión del navegador (localStorage) es MAYOR
+               que la del servidor (p. ej. el último PUT no llegó al disco por un corte de luz),
+               se conserva la del navegador y se envía al servidor. Si no, el servidor manda:
+               su estado se escribe en localStorage.
+         204 → todavía no hay datos guardados: se envía el estado actual de localStorage.
+       Si el GET falla o no responde en 5 s, la app arranca con localStorage y reintenta la
+       lectura en segundo plano; mientras tanto no envía nada (los cambios quedan pendientes).
+   - Después de cada guardado se envía el estado completo MÁS RECIENTE:
        PUT /__datos   Content-Type: application/json   cuerpo = estado completo
+     · cambios comunes: agrupados con una espera de ~150 ms;
+     · operaciones críticas (venta, anulación, abrir/cerrar caja, ingreso de stock, conteo
+       finalizado, usuarios y contraseñas…): de inmediato (DB.guardar(true)).
+     El servidor responde 204 recién cuando el cambio está escrito en disco. Si falla, se
+     reintenta con espera creciente (1 s, 2 s, 5 s y luego cada 10 s) hasta lograrlo; nunca se
+     descartan cambios pendientes. Nunca hay dos PUT normales a la vez.
+     Si el servidor responde 409 (rechaza una revisión más vieja que la suya) se deja de enviar.
    - Al cerrar u ocultar la ventana (pagehide / beforeunload / visibilitychange) se envían
      los cambios pendientes con fetch(..., { method: 'PUT', keepalive: true }).
      El servidor también acepta POST con el mismo cuerpo y cabeceras.
-   - Si cualquiera de estas llamadas falla, la app sigue funcionando con localStorage
-     (solo se avisa con console.warn). Si falla la lectura inicial, no se envía nada en esa
-     sesión para no reemplazar el archivo con datos posiblemente desactualizados. */
+   - El estado de la sincronización se muestra en la cabecera (#cab-sync):
+     "Guardado ✓", "Guardando…" o "Sin conexión con la base de datos — reintentando".
+   - Los fallos solo se avisan con console.warn; la app sigue funcionando con localStorage. */
 'use strict';
 
 var Persistencia = (function () {
   var URL_DATOS = '/__datos';
   var CABECERAS = { 'X-PuntoVenta': '1' };
-  var ESPERA_MS = 1000;
+  var ESPERA_MS = 150;                       // Agrupa cambios seguidos
+  var REINTENTOS_MS = [1000, 2000, 5000, 10000]; // Espera entre reintentos (máximo 10 s)
+  var LIMITE_PUT_MS = 15000;                 // Un PUT sin respuesta se da por fallido
   var LIMITE_KEEPALIVE = 60000; // Los navegadores limitan a ~64 KB el cuerpo de fetch con keepalive
   var activo = /^https?:$/.test(location.protocol);
-  var temporizador = null;
-  var pendiente = false;
-  var listo = false; // No enviar nada hasta terminar la carga inicial
+  var listo = false;       // Carga inicial terminada (localStorage ya tiene el estado correcto)
+  var conectado = false;   // Lectura inicial del servidor resuelta: se puede enviar
+  var temporizador = null; // Espera de agrupación
+  var reintento = null;    // Espera antes de reintentar tras un fallo
+  var fallos = 0;
+  var enviando = false;
+  var revConfirmada = -1;  // Mayor revisión que el servidor confirmó tener
+  var revInicio = 0;       // Revisión al terminar la carga inicial (para detectar cambios de esta sesión)
+  var estado = activo ? 'guardando' : 'inactivo';
+
+  var TEXTOS = {
+    guardado: 'Guardado ✓',
+    guardando: 'Guardando…',
+    error: 'Sin conexión con la base de datos — reintentando',
+    conflicto: 'La base de datos tiene datos más nuevos — cierre y vuelva a abrir el programa'
+  };
 
   function aviso(msg, err) { console.warn('[Persistencia] ' + msg, err && err.message ? err.message : (err || '')); }
 
-  function cuerpo() { return DB.estadoCompleto(); }
+  function revActual() { return window.DB && DB.data ? Number(DB.data.rev) || 0 : 0; }
+  function hayPendiente() { return revActual() > revConfirmada; }
 
-  function enviar(alSalir) {
-    if (!activo || !listo) return;
+  /** Revisión de un estado (objeto con o sin el envoltorio { app, rev, datos }). */
+  function revDe(obj) {
+    if (!obj || typeof obj !== 'object') return 0;
+    var d = obj.datos && typeof obj.datos === 'object' ? obj.datos : obj;
+    var r = Number(d.rev);
+    if (!isFinite(r)) r = Number(obj.rev);
+    return isFinite(r) && r > 0 ? Math.floor(r) : 0;
+  }
+
+  /* ---------- Indicador en la cabecera ---------- */
+  function pintar(nuevo) {
+    if (nuevo) estado = nuevo;
+    var el = document.getElementById('cab-sync');
+    if (!el) return;
+    el.hidden = estado === 'inactivo';
+    if (el.hidden) return;
+    el.className = 'cab-sync ' + estado;
+    el.textContent = TEXTOS[estado] || '';
+    el.title = estado === 'guardado'
+      ? 'Todos los cambios están guardados en la base de datos (revisión ' + revConfirmada + ').'
+      : estado === 'guardando' ? 'Enviando los últimos cambios a la base de datos…'
+        : estado === 'error' ? 'Los cambios están a salvo en este equipo y se enviarán apenas responda la base de datos.'
+          : 'Otra copia guardó datos más nuevos en la base de datos. Cierre y vuelva a abrir el programa.';
+  }
+
+  /* ---------- Envío ---------- */
+  function programarReintento(fn) {
+    clearTimeout(reintento);
+    var ms = REINTENTOS_MS[Math.min(fallos - 1, REINTENTOS_MS.length - 1)];
+    reintento = setTimeout(function () { reintento = null; fn(); }, ms);
+  }
+
+  function opciones(cuerpo, alSalir) {
+    var op = { method: 'PUT', headers: { 'X-PuntoVenta': '1', 'Content-Type': 'application/json' }, body: cuerpo };
+    if (alSalir && cuerpo.length < LIMITE_KEEPALIVE) op.keepalive = true;
+    return op;
+  }
+
+  /** Envía el estado más reciente si hay cambios pendientes (respetando la espera de reintento). */
+  function enviar() {
     clearTimeout(temporizador);
     temporizador = null;
-    if (!pendiente) return;
-    pendiente = false;
-    var datos;
-    try { datos = cuerpo(); } catch (e) { aviso('No se pudo preparar el estado.', e); return; }
-    var op = {
-      method: 'PUT',
-      headers: { 'X-PuntoVenta': '1', 'Content-Type': 'application/json' },
-      body: datos
+    if (!activo || !listo || !conectado || estado === 'conflicto') return;
+    if (!hayPendiente()) { if (!enviando && !reintento) pintar('guardado'); return; }
+    if (enviando || reintento) return; // Se reenvía al terminar la petición o el reintento
+    var cuerpo, rev = revActual();
+    try { cuerpo = DB.estadoCompleto(); } catch (e) { aviso('No se pudo preparar el estado.', e); return; }
+    enviando = true;
+    if (estado !== 'error') pintar('guardando');
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var op = opciones(cuerpo, false);
+    if (ctrl) op.signal = ctrl.signal;
+    var limite = setTimeout(function () { if (ctrl) ctrl.abort(); }, LIMITE_PUT_MS);
+    var fin = function (ok, msg, err, status) {
+      clearTimeout(limite);
+      enviando = false;
+      if (ok) {
+        fallos = 0;
+        if (rev > revConfirmada) revConfirmada = rev;
+        if (hayPendiente()) enviar(); // Hubo cambios mientras se enviaba: mandar el último estado
+        else pintar('guardado');
+        return;
+      }
+      if (status === 409) { pintar('conflicto'); aviso('La base de datos rechazó la revisión ' + rev + ' (tiene una más nueva).'); return; }
+      fallos++;
+      aviso(msg + ' Se reintentará.', err);
+      pintar('error');
+      programarReintento(enviar);
     };
-    if (alSalir && datos.length < LIMITE_KEEPALIVE) op.keepalive = true;
     try {
       fetch(URL_DATOS, op).then(function (r) {
-        if (!r.ok) { pendiente = true; aviso('El servidor respondió ' + r.status + ' al guardar.'); }
-      }).catch(function (e) { pendiente = true; aviso('No se pudo guardar en el archivo.', e); });
+        if (r.ok) fin(true);
+        else fin(false, 'El servidor respondió ' + r.status + ' al guardar.', null, r.status);
+      }).catch(function (e) { fin(false, 'No se pudo guardar en la base de datos.', e); });
     } catch (e) {
-      pendiente = true;
-      aviso('No se pudo guardar en el archivo.', e);
+      fin(false, 'No se pudo guardar en la base de datos.', e);
     }
   }
 
-  /** Llamado por DB.guardar(): programa el envío agrupando cambios seguidos. */
-  function cambio() {
-    if (!activo) return;
-    pendiente = true;
-    if (!listo) return;
+  /**
+   * Llamado por DB.guardar() en cada cambio. urgente = operación crítica: se envía ya;
+   * si no, se agrupan los cambios seguidos (~150 ms).
+   */
+  function cambio(urgente) {
+    if (!activo || !listo) return;
+    if (!conectado) { pintar('error'); return; } // Quedan pendientes hasta poder leer el servidor
+    if (estado === 'conflicto') return;
+    if (!enviando && !reintento && estado !== 'error') pintar('guardando');
+    if (urgente) { enviar(); return; }
     clearTimeout(temporizador);
-    temporizador = setTimeout(function () { enviar(false); }, ESPERA_MS);
+    temporizador = setTimeout(enviar, ESPERA_MS);
   }
 
-  /** Envía ya los cambios pendientes (al cerrar u ocultar la ventana). */
-  function vaciar() { enviar(true); }
+  /** Envía ya los cambios pendientes al cerrar u ocultar la ventana (keepalive, sin esperar). */
+  function vaciar() {
+    if (!activo || !listo || !conectado || estado === 'conflicto' || !hayPendiente()) return;
+    clearTimeout(temporizador);
+    temporizador = null;
+    var cuerpo, rev = revActual();
+    try { cuerpo = DB.estadoCompleto(); } catch (e) { aviso('No se pudo preparar el estado.', e); return; }
+    try {
+      fetch(URL_DATOS, opciones(cuerpo, true)).then(function (r) {
+        if (r.ok && rev > revConfirmada) { revConfirmada = rev; if (!hayPendiente() && !enviando) pintar('guardado'); }
+      }).catch(function (e) { aviso('No se pudo guardar al cerrar.', e); });
+    } catch (e) { aviso('No se pudo guardar al cerrar.', e); }
+  }
+
+  /* ---------- Lectura ---------- */
+  function leerServidor(msLimite) {
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var limite = setTimeout(function () { if (ctrl) ctrl.abort(); }, msLimite);
+    var op = { method: 'GET', headers: CABECERAS, cache: 'no-store' };
+    if (ctrl) op.signal = ctrl.signal;
+    return fetch(URL_DATOS, op).then(function (r) {
+      if (r.status === 204) return { vacio: true };
+      if (!r.ok) throw new Error('respuesta ' + r.status);
+      return r.text().then(function (t) {
+        var obj = JSON.parse(t);
+        var datos = obj && obj.datos ? obj.datos : obj;
+        if (!datos || typeof datos !== 'object' || !Array.isArray(datos.productos)) throw new Error('formato no reconocido');
+        return { datos: datos, rev: revDe(obj) };
+      });
+    }).then(function (res) { clearTimeout(limite); return res; },
+      function (e) { clearTimeout(limite); throw e; });
+  }
+
+  function localGuardado() {
+    try {
+      var crudo = localStorage.getItem(DB.CLAVE);
+      return crudo ? JSON.parse(crudo) : null;
+    } catch (e) { return null; }
+  }
+
+  /**
+   * La lectura inicial falló: la app ya arrancó con localStorage. Se reintenta en segundo plano.
+   * Al lograrla: si el estado con que arrancó esta sesión no es más viejo que el del servidor,
+   * se envía el estado local (que incluye los cambios hechos mientras tanto). Si el servidor tiene
+   * una revisión más nueva: sin cambios en esta sesión se recarga con los datos del servidor;
+   * con cambios, no se sobrescribe nada y se pide reiniciar el programa.
+   */
+  function reconectar() {
+    leerServidor(10000).then(function (res) {
+      var revServidor = res.vacio ? -1 : res.rev;
+      if (revServidor <= revInicio) {
+        conectado = true;
+        fallos = 0;
+        revConfirmada = Math.min(revServidor, revActual() - 1);
+        enviar();
+        return;
+      }
+      if (revActual() === revInicio) {
+        aviso('La base de datos tiene datos más nuevos; se recarga la página.');
+        localStorage.setItem(DB.CLAVE, JSON.stringify(res.datos));
+        location.reload();
+        return;
+      }
+      pintar('conflicto');
+      aviso('La base de datos tiene una revisión más nueva (' + revServidor + ') que la de esta sesión (' + revInicio + '); no se envían cambios.');
+    }).catch(function (e) {
+      fallos++;
+      aviso('Sigue sin poder leer la base de datos.', e);
+      pintar('error');
+      programarReintento(reconectar);
+    });
+  }
 
   /**
    * Carga inicial. Llama a `listoCb` cuando localStorage ya tiene el estado correcto
    * (o enseguida con file://, o si el servidor no responde).
    */
   function iniciar(listoCb) {
-    var hecho = false;
-    var continuar = function (empujar) {
-      if (hecho) return;
-      hecho = true;
-      listo = true;
-      try { listoCb(); } finally {
-        if (empujar) { pendiente = true; enviar(false); }
-      }
-    };
-    if (!activo || !window.fetch) { listo = true; listoCb(); return; }
+    if (!activo || !window.fetch) { activo = false; listo = true; pintar('inactivo'); listoCb(); return; }
 
     window.addEventListener('pagehide', vaciar);
     window.addEventListener('beforeunload', vaciar);
@@ -92,31 +245,42 @@ var Persistencia = (function () {
       if (document.visibilityState === 'hidden') vaciar();
     });
 
-    // Si no se pudo leer el archivo, no se sincroniza en esta sesión para no sobrescribirlo
-    // con datos del navegador que podrían estar desactualizados.
-    var desactivar = function (msg, e) { activo = false; aviso(msg, e); continuar(false); };
-    var limite = setTimeout(function () {
-      desactivar('El servidor no respondió a tiempo; se usan solo los datos del navegador.');
-    }, 5000);
-    fetch(URL_DATOS, { method: 'GET', headers: CABECERAS, cache: 'no-store' }).then(function (r) {
-      if (r.status === 204) return { vacio: true };
-      if (!r.ok) throw new Error('respuesta ' + r.status);
-      return r.text().then(function (t) { return { texto: t }; });
-    }).then(function (res) {
-      clearTimeout(limite);
-      if (hecho) return;
-      if (res.vacio) { continuar(true); return; } // Sin archivo: se sube el estado actual
-      var obj = JSON.parse(res.texto);
-      var datos = obj && obj.datos ? obj.datos : obj;
-      if (!datos || typeof datos !== 'object' || !Array.isArray(datos.productos)) throw new Error('formato no reconocido');
-      localStorage.setItem(DB.CLAVE, JSON.stringify(datos));
-      continuar(false);
+    var arrancar = function () {
+      listo = true;
+      try { listoCb(); } finally {
+        revInicio = revActual();
+        pintar();
+      }
+    };
+
+    leerServidor(5000).then(function (res) {
+      var local = localGuardado();
+      var revLocal = revDe(local);
+      if (res.vacio || (local && Array.isArray(local.productos) && revLocal > res.rev)) {
+        // Sin datos en el servidor, o el navegador tiene cambios que no llegaron al disco: se suben
+        if (!res.vacio) aviso('El navegador tiene una revisión más nueva (' + revLocal + ') que la base de datos (' + res.rev + '); se envía la del navegador.');
+        revConfirmada = res.vacio ? -1 : res.rev;
+      } else {
+        localStorage.setItem(DB.CLAVE, JSON.stringify(res.datos));
+        revConfirmada = res.rev;
+      }
+      conectado = true;
+      arrancar();
+      enviar();
     }).catch(function (e) {
-      clearTimeout(limite);
-      if (hecho) return;
-      desactivar('No se pudieron leer los datos del archivo; se usan solo los del navegador.', e);
+      aviso('No se pudieron leer los datos de la base de datos; se usan los del navegador y se reintenta.', e);
+      fallos = 1;
+      estado = 'error';
+      arrancar();
+      programarReintento(reconectar);
     });
   }
 
-  return { iniciar: iniciar, cambio: cambio, vaciar: vaciar, activo: function () { return activo; } };
+  return {
+    iniciar: iniciar, cambio: cambio, vaciar: vaciar,
+    activo: function () { return activo; },
+    /** 'inactivo' | 'guardado' | 'guardando' | 'error' | 'conflicto' */
+    estado: function () { return estado; },
+    pintar: function () { pintar(); }
+  };
 })();

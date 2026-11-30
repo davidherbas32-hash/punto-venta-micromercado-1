@@ -22,13 +22,46 @@ var DB = (function () {
       nit: '',
       telefono: '',
       moneda: 'Bs.',
-      mensajeTicket: '¡Gracias por su compra!'
+      mensajeTicket: '¡Gracias por su compra!',
+      lector: lectorInicial()
+    };
+  }
+
+  /** Opciones del lector de códigos (QR / barras) en modo teclado. */
+  function lectorInicial() {
+    return {
+      activo: false,          // Trabajar con lector QR / código de barras
+      autoAgregar: true,      // Agregar el producto al carrito apenas se escanea
+      sonido: true,           // Pitido al escanear (otro tono si no se encuentra)
+      sufijo: 'Enter',        // Tecla que el lector envía al final: 'Enter' o 'Tab'
+      minLargo: 3,            // Largo mínimo de un código escaneado
+      msMax: 40,              // Tiempo máximo entre caracteres para considerarlo lector (ms)
+      multiplicador: true     // "3*" antes de escanear agrega 3 unidades
+    };
+  }
+
+  function normalizarLector(l) {
+    var b = lectorInicial();
+    l = l && typeof l === 'object' ? l : {};
+    var entero = function (v, min, max, def) {
+      var n = Math.round(Number(v));
+      return isFinite(n) && n >= min && n <= max ? n : def;
+    };
+    return {
+      activo: l.activo === undefined ? b.activo : !!l.activo,
+      autoAgregar: l.autoAgregar === undefined ? b.autoAgregar : !!l.autoAgregar,
+      sonido: l.sonido === undefined ? b.sonido : !!l.sonido,
+      sufijo: l.sufijo === 'Tab' ? 'Tab' : 'Enter',
+      minLargo: entero(l.minLargo, 1, 50, b.minLargo),
+      msMax: entero(l.msMax, 10, 200, b.msMax),
+      multiplicador: l.multiplicador === undefined ? b.multiplicador : !!l.multiplicador
     };
   }
 
   function vacio() {
     return {
       version: VERSION,
+      rev: 0,           // Revisión: aumenta en 1 con cada guardado (ver js/persistencia.js)
       config: configInicial(),
       productos: [],
       categorias: [],   // [{id, nombre, descripcion, activo}]
@@ -108,8 +141,14 @@ var DB = (function () {
       if (cambio) api.guardar();
     },
 
-    guardar: function () {
+    /**
+     * Guarda en localStorage y avisa a Persistencia. Cada guardado aumenta `rev`.
+     * urgente = true para operaciones críticas (venta, anulación, caja, stock, usuarios…):
+     * se envían a la base de datos de inmediato, sin esperar.
+     */
+    guardar: function (urgente) {
       marcarAcceso();
+      api.data.rev = (Number(api.data.rev) || 0) + 1;
       try {
         localStorage.setItem(CLAVE, JSON.stringify(api.data));
       } catch (e) {
@@ -117,12 +156,12 @@ var DB = (function () {
         return;
       }
       // Copia en archivo cuando corre dentro del lanzador de escritorio (ver js/persistencia.js)
-      if (window.Persistencia) Persistencia.cambio();
+      if (window.Persistencia) Persistencia.cambio(!!urgente);
     },
 
     /** Estado completo en el mismo formato que el respaldo JSON (también se guarda en archivo). */
     estadoCompleto: function () {
-      return JSON.stringify({ app: 'pos-micromercado', exportado: ahora(), datos: api.data });
+      return JSON.stringify({ app: 'pos-micromercado', rev: api.data.rev || 0, exportado: ahora(), datos: api.data });
     },
 
     /** Clave de localStorage donde se guardan los datos. */
@@ -194,7 +233,7 @@ var DB = (function () {
         costo: p.precioCompra, monto: U.mul(p.precioCompra, cantidad), nota: txt(nota),
         fecha: ahora(), usuarioId: u.id, usuarioNombre: u.nombre
       });
-      api.guardar();
+      api.guardar(true);
       return p;
     },
 
@@ -284,7 +323,7 @@ var DB = (function () {
         usuarioId: u.id, usuarioNombre: u.nombre
       };
       api.data.cajas.push(c);
-      api.guardar();
+      api.guardar(true);
       return c;
     },
 
@@ -329,7 +368,7 @@ var DB = (function () {
       c.notaCierre = txt(nota);
       c.cerradoPorId = u.id;
       c.cerradoPorNombre = u.nombre;
-      api.guardar();
+      api.guardar(true);
       return c;
     },
 
@@ -405,7 +444,7 @@ var DB = (function () {
         anulada: false
       };
       api.data.ventas.push(venta);
-      api.guardar();
+      api.guardar(true);
       return venta;
     },
 
@@ -436,7 +475,7 @@ var DB = (function () {
       v.motivoAnulacion = motivo;
       v.anuladaPorId = admin.id;
       v.anuladaPorNombre = admin.nombre;
-      api.guardar();
+      api.guardar(true);
       return v;
     },
 
@@ -503,7 +542,7 @@ var DB = (function () {
         nota: txt(nota), fecha: ahora(), saldo: c.creditoUsado, usuarioId: u.id, usuarioNombre: u.nombre
       };
       api.data.abonos.push(a);
-      api.guardar();
+      api.guardar(true);
       return a;
     },
 
@@ -605,7 +644,7 @@ var DB = (function () {
         notas: txt(m.notas), usuarioId: u.id, usuarioNombre: u.nombre, registrado: ahora()
       };
       api.data.movimientos.push(mov);
-      api.guardar();
+      api.guardar(true);
       return mov;
     },
 
@@ -714,7 +753,7 @@ var DB = (function () {
       a.finalizadaPorNombre = u.nombre;
       a.ajustes = ajustes;
       a.totales = api.cruceAuditoria(a).totales;
-      api.guardar();
+      api.guardar(true);
       return a;
     },
 
@@ -775,7 +814,7 @@ var DB = (function () {
         api.data.cajas.forEach(function (c) {
           if (c.usuarioId === existente.id && c.estado === 'abierta') c.usuarioNombre = existente.nombre;
         });
-        api.guardar();
+        api.guardar(true);
         return existente;
       }
       validarClave(u.clave);
@@ -786,7 +825,7 @@ var DB = (function () {
         intentosFallidos: 0, bloqueadoHasta: null
       }, limpio);
       api.data.usuarios.push(nuevo);
-      api.guardar();
+      api.guardar(true);
       return nuevo;
     },
 
@@ -810,7 +849,7 @@ var DB = (function () {
       u.debeCambiarClave = false;
       u.intentosFallidos = 0;
       u.bloqueadoHasta = null;
-      api.guardar();
+      api.guardar(true);
       return u;
     },
 
@@ -822,7 +861,7 @@ var DB = (function () {
       if (u.rol === 'admin' && u.activo && api.adminsActivos().length <= 1) throw new Error('Debe quedar al menos un administrador activo.');
       if (api.cajaAbierta(u.id)) throw new Error('El usuario tiene una caja abierta. Ciérrela antes de eliminarlo.');
       api.data.usuarios = api.data.usuarios.filter(function (x) { return x.id !== id; });
-      api.guardar();
+      api.guardar(true);
     },
 
     /** Inicio de sesión correcto: guarda último ingreso/acceso y reinicia los intentos fallidos. */
@@ -868,7 +907,7 @@ var DB = (function () {
       if (!u) throw new Error('Usuario no encontrado.');
       u.intentosFallidos = 0;
       u.bloqueadoHasta = null;
-      api.guardar();
+      api.guardar(true);
     },
 
     /** Indica si la cuenta inicial sigue con la contraseña de fábrica. */
@@ -882,6 +921,15 @@ var DB = (function () {
       Auth.exigirAdmin();
       Object.assign(api.data.config, nuevo);
       api.guardar();
+    },
+
+    /** Opciones del lector de códigos (solo el administrador las cambia; se aplican en la caja). */
+    lector: function () { return api.data.config.lector || lectorInicial(); },
+
+    guardarLector: function (nuevo) {
+      Auth.exigirAdmin();
+      api.data.config.lector = normalizarLector(Object.assign({}, api.lector(), nuevo || {}));
+      api.guardar(true);
     },
 
     /* ---------- Respaldo ---------- */
@@ -902,22 +950,25 @@ var DB = (function () {
       // Respaldos antiguos (sin usuarios): se conservan las cuentas actuales
       if (!Array.isArray(datos.usuarios) || !datos.usuarios.length) nuevos.usuarios = usuariosActuales;
       asegurarAdmin(nuevos);
+      nuevos.rev = api.data.rev || 0; // La revisión sigue avanzando aunque el respaldo sea antiguo
       api.data = nuevos;
       api.data.sembrado = true;
-      api.guardar();
+      api.guardar(true);
     },
 
     /** Borra todos los datos del negocio (productos, ventas, cajas, clientes, empleados…). Las cuentas de usuario se conservan. */
     reiniciar: function (conEjemplos) {
       Auth.exigirAdmin();
       var usuarios = api.data.usuarios;
+      var rev = api.data.rev || 0;
       api.data = vacio();
+      api.data.rev = rev;
       api.data.usuarios = usuarios;
       asegurarAdmin(api.data);
       if (conEjemplos) sembrar();
       sincronizarCategorias(api.data);
       api.data.sembrado = true;
-      api.guardar();
+      api.guardar(true);
     }
   };
 
@@ -1006,6 +1057,7 @@ var DB = (function () {
     var lista = function (k) { return Array.isArray(d[k]) ? d[k] : []; };
     var out = {
       version: VERSION,
+      rev: Math.max(0, Math.floor(Number(d.rev)) || 0), // Datos anteriores sin revisión: 0
       config: Object.assign(configInicial(), d.config || {}),
       productos: lista('productos'),
       categorias: lista('categorias'),
@@ -1022,6 +1074,7 @@ var DB = (function () {
       secuencia: Object.assign(base.secuencia, d.secuencia || {}),
       sembrado: !!d.sembrado
     };
+    out.config.lector = normalizarLector(out.config.lector);
     out.productos.forEach(function (p) {
       p.id = p.id || U.uid();
       p.precioCompra = U.r2(U.num(p.precioCompra));

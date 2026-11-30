@@ -61,6 +61,8 @@ var App = (function () {
     document.title = 'Punto de Venta - ' + (c.nombre || 'Micromercado');
     var u = Auth.usuario();
     var el = U.$('#estado-caja');
+    Persistencia.pintar();
+    U.$('#cab-lector').hidden = !(u && u.rol === 'cajero' && DB.lector().activo);
     if (!u) return;
     U.$('#cab-nombre').textContent = u.nombre;
     if (u.rol === 'cajero') {
@@ -250,6 +252,7 @@ var App = (function () {
   function iniciar() {
     DB.cargar();
     POS.iniciar();
+    Lector.iniciar();
     Productos.iniciar();
     Categorias.iniciar();
     Ingresos.iniciar();

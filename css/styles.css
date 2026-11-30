@@ -85,6 +85,16 @@ input[type=password] {
 .cabecera .btn-salir { background: #fff; color: var(--cab-fondo); font-weight: 600; }
 .cabecera .btn-salir:hover { background: #f1f5f9; }
 
+/* Indicadores de la cabecera: guardado en la base de datos y lector de códigos */
+.cab-sync, .cab-lector {
+  font-size: .75rem; font-weight: 600; padding: .2rem .55rem; border-radius: 999px; white-space: nowrap;
+  background: rgba(255,255,255,.15); border: 1px solid rgba(255,255,255,.3);
+}
+.cab-sync.guardado { background: var(--ok-claro); color: #166534; border-color: #86efac; }
+.cab-sync.guardando { background: rgba(255,255,255,.18); color: #fff; }
+.cab-sync.error, .cab-sync.conflicto { background: var(--peligro); color: #fff; border-color: #fecaca; white-space: normal; }
+.cab-lector::before { content: '▮▯▮ '; letter-spacing: -1px; }
+
 /* ---------- Estructura ---------- */
 .app { display: flex; flex-direction: column; height: 100vh; }
 .cuerpo { display: flex; flex: 1; min-height: 0; }
@@ -364,6 +374,24 @@ input[type=month] { padding: .5rem .65rem; border: 1px solid #cbd5e1; border-rad
 .toast.error { background: var(--peligro); }
 .toast.out { opacity: 0; transform: translateY(10px); }
 
+/* ---------- Lector de códigos ---------- */
+.aviso-lector {
+  margin: -.2rem 0 .6rem; padding: .55rem .8rem; border-radius: 8px; font-weight: 700;
+  background: var(--peligro-claro); color: var(--peligro); border: 1px solid #fca5a5;
+}
+.lector-opciones { display: flex; flex-direction: column; gap: .5rem; margin: .4rem 0 0 1.4rem; }
+.lector-opciones.apagado { opacity: .55; }
+.fila-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .6rem; }
+label.interruptor { font-size: 1.02rem; }
+.lector-resultado { margin-top: .6rem; display: flex; flex-direction: column; gap: .3rem; font-size: .9rem; }
+.lector-resultado:empty { display: none; }
+.lector-resultado div { display: flex; flex-wrap: wrap; gap: .4rem; align-items: baseline; }
+.lector-resultado span { color: var(--suave); min-width: 110px; }
+.lector-resultado code { background: #f1f5f9; padding: .1rem .35rem; border-radius: 4px; word-break: break-all; }
+.lector-resultado .ok { color: var(--ok); }
+.lector-resultado .mal { color: var(--peligro); }
+.lector-resultado em { font-style: normal; font-size: .82rem; }
+
 /* ---------- Ticket ---------- */
 .ticket { font-family: ui-monospace, "Courier New", monospace; font-size: 12px; color: #000; line-height: 1.35; }
 .t-centro { text-align: center; }
@@ -403,6 +431,7 @@ input[type=month] { padding: .5rem .65rem; border: 1px solid #cbd5e1; border-rad
 @media (max-width: 600px) {
   .cabecera { height: auto; padding: .5rem .7rem; flex-wrap: wrap; }
   .cab-datos small, .cab-avatar { display: none; }
+  .cab-titulo { flex-wrap: wrap; white-space: normal; }
   .marca div, .lateral-pie { display: none; }
   .menu a span { display: none; }
   .contenido { padding: .7rem; }
