@@ -167,25 +167,42 @@ Arriba está el **nuevo ingreso** (una lista de productos que se van juntando an
   de inmediato.
 
 Historial:
-- Cada entrada de stock queda registrada: **fecha, producto, cantidad, costo unitario, monto,
-  usuario y notas** (proveedor, factura…).
-- Muestra los ingresos del **período elegido (Desde / Hasta)**; al entrar a la pantalla se carga
-  solo el **mes actual**. El botón **ACTUALIZAR INGRESOS** vuelve a cargar la lista del rango elegido.
-- Totales del período: cantidad de ingresos, productos distintos, unidades y **monto total al costo**.
-  Filtro por texto y exportación a Excel (con unidad y presentación).
+- Queda registrado **todo lo que entra o se actualiza**, con **fecha y hora**, usuario y nota. Cada registro
+  tiene un **tipo** (con su color):
+  - **Ingreso**: ingreso de mercadería (lote, "+ Registrar ingreso" o "+ Stock" en Productos).
+  - **Alta**: producto creado en Productos con stock inicial (cantidad = stock inicial, costo = precio de compra).
+  - **Ajuste de stock**: el stock se cambió al editar un producto (anterior → nuevo, diferencia con signo, p. ej.
+    +5 o −3) o por un **conteo físico** finalizado (nota "Conteo físico #N").
+  - **Cambio de precio**: precio de compra y/o de venta cambiado en Productos (anterior → nuevo).
+- Columnas: fecha y hora, tipo, producto, cantidad (a granel con 3 decimales y unidad), stock anterior → nuevo,
+  costo / cambios de precio, monto, usuario y nota.
+- Al entrar se muestra **todo el historial** (Desde vacío = desde el primer registro, Hasta = hoy), el más
+  reciente arriba. Se puede elegir otro período (Desde / Hasta), filtrar por **tipo** y buscar por texto.
+  La lista se actualiza sola al registrar un ingreso o al volver de Productos; **ACTUALIZAR INGRESOS** vuelve a
+  cargarla.
+- Totales: cantidad de registros, **monto total al costo** (solo ingresos y altas), valor de los ajustes de stock
+  (aparte, no suma al monto) y cambios de precio. Exportación a Excel con todas las columnas (tipo, stock
+  anterior/nuevo, precios anteriores/nuevos, unidad y presentación).
+- Los ingresos registrados con versiones anteriores se conservan (se muestran como "Ingreso"), y los ajustes de
+  conteos ya finalizados se agregan al historial una sola vez.
 - También se puede registrar un ingreso suelto con "+ Registrar ingreso" o con "+ Stock" en Productos.
 
 ### 🔍 Conteo físico (auditoría de inventario)
-- **Iniciar un conteo** para un **período (Desde / Hasta)**, por defecto el mes actual. Para cada
-  producto se escribe la **cantidad física contada** (Enter pasa al siguiente).
+- **Iniciar un conteo** para un **período (Desde / Hasta)**, por defecto el mes actual (las fechas se pueden
+  escribir; "Hasta" no puede ser posterior a hoy). Para cada producto se escribe la **cantidad física
+  contada** (Enter pasa al siguiente).
+- En el conteo en curso, las fechas **del … al …** de la cabecera se pueden cambiar escribiéndolas: se guarda el
+  nuevo período y se recalculan al momento el stock inicial, ingresos, vendido y esperado, conservando las
+  cantidades físicas ya escritas.
 - Para cada producto: **stock inicial** (al empezar el período) **+ ingresos** del período
   **− vendido** en el período (sin ventas anuladas) **= stock esperado**, luego **físico**,
   **diferencia en unidades** y **valor al costo**, con totales de faltante, sobrante y diferencia
   neta. Filtros "sin contar" y "con diferencia".
-  - El stock inicial se reconstruye con los movimientos registrados (ingresos, ventas y ajustes de
-    otros conteos). Si no se puede (por ejemplo, el stock se editó a mano), se muestra "≈" y se usa
-    el stock que había al iniciar el conteo. Si hubo ajustes de otros conteos en el período, aparece
-    también la columna "± Ajustes".
+  - El stock inicial se reconstruye con los movimientos registrados: ingresos y altas de productos (en
+    "+ Ingresos"), ventas, y ajustes de stock hechos en Productos o por otros conteos (en "± Ajustes", que
+    aparece si hubo alguno en el período). Cada ajuste cuenta una sola vez. Si no se puede reconstruir
+    (p. ej. un stock editado a mano antes de esta versión), se muestra "≈" y se usa el stock que había al
+    iniciar el conteo.
 - **Finalizar** (con confirmación) corrige el stock de los productos contados por la diferencia
   (si el período termina hoy, queda igual a lo contado). También se puede cancelar. Queda el
   **historial de conteos** con su período y el cálculo de cada producto.

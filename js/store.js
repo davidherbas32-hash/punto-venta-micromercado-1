@@ -86,6 +86,9 @@ var DB = (function () {
   /** Unidades de venta: unidad (por defecto), kilogramo, litro y metro. */
   var UNIDADES = { unidad: 'u.', kg: 'kg', litro: 'L', metro: 'm' };
 
+  /** Tipos de registro del historial de ingresos (ver registrarMovimientoStock). */
+  var TIPOS_REGISTRO = ['ingreso', 'alta', 'ajuste', 'precio'];
+
   function ahora() { return new Date().toISOString(); }
   function txt(v) { return String(v === null || v === undefined ? '' : v).trim(); }
   function mismo(a, b) { return txt(a).toLowerCase() === txt(b).toLowerCase(); }
@@ -99,6 +102,7 @@ var DB = (function () {
     ESTADOS_ASISTENCIA: ESTADOS_ASISTENCIA,
     CATEGORIAS_CLIENTE: CATEGORIAS_CLIENTE,
     UNIDADES: UNIDADES,
+    TIPOS_REGISTRO: TIPOS_REGISTRO,
     MAX_INTENTOS: MAX_INTENTOS,
 
     cargar: function () {
@@ -181,7 +185,7 @@ var DB = (function () {
      * presentacion = presentación de compra por defecto {nombre, contenido} (p. ej. Bolsa de 50 kg).
      */
     guardarProducto: function (p) {
-      Auth.exigirAdmin();
+      var u = Auth.exigirAdmin();
       var codigo = txt(p.codigo);
       var anterior = p.id ? api.producto(p.id) : null;
       if (codigo) {
@@ -213,14 +217,43 @@ var DB = (function () {
       // La categoría se elige de la lista; si no existe (p. ej. datos antiguos) se crea.
       limpio.categoria = asegurarCategoria(api.data, limpio.categoria).nombre;
       var i = api.data.productos.findIndex(function (x) { return x.id === limpio.id; });
+      var fecha = ahora();
+      var registros = 0;
       if (i >= 0) {
-        limpio.creado = api.data.productos[i].creado;
+        var ant = api.data.productos[i];
+        limpio.creado = ant.creado;
         api.data.productos[i] = limpio;
+        // Historial: cambio de stock (ajuste) y/o de precios hechos desde Productos
+        var dif = U.restaCant(limpio.stock, U.r3(U.num(ant.stock)));
+        if (dif !== 0) {
+          registrarMovimientoStock('ajuste', u, limpio, {
+            cantidad: dif, stockAnterior: U.r3(U.num(ant.stock)), stockNuevo: limpio.stock,
+            costo: limpio.precioCompra, monto: U.mul(limpio.precioCompra, dif), nota: 'Actualización de stock (Productos)'
+          }, fecha);
+          registros++;
+        }
+        var pcA = U.r2(U.num(ant.precioCompra)), pvA = U.r2(U.num(ant.precioVenta));
+        if (pcA !== limpio.precioCompra || pvA !== limpio.precioVenta) {
+          registrarMovimientoStock('precio', u, limpio, {
+            cantidad: 0, stockAnterior: limpio.stock, stockNuevo: limpio.stock, costo: limpio.precioCompra, monto: 0,
+            compraAnterior: pcA, compraNueva: limpio.precioCompra, ventaAnterior: pvA, ventaNueva: limpio.precioVenta,
+            nota: 'Actualización de precios (Productos)'
+          }, fecha);
+          registros++;
+        }
       } else {
-        limpio.creado = ahora();
+        limpio.creado = fecha;
         api.data.productos.push(limpio);
+        // Historial: alta de producto con stock inicial
+        if (limpio.stock > 0) {
+          registrarMovimientoStock('alta', u, limpio, {
+            cantidad: limpio.stock, stockAnterior: 0, stockNuevo: limpio.stock,
+            costo: limpio.precioCompra, monto: U.mul(limpio.precioCompra, limpio.stock), nota: 'Alta de producto'
+          }, fecha);
+          registros++;
+        }
       }
-      api.guardar();
+      api.guardar(registros > 0); // Un cambio de stock o precio se escribe de inmediato
       return limpio;
     },
 
@@ -706,6 +739,28 @@ var DB = (function () {
     /* ---------- Conteo físico (auditoría de inventario) ---------- */
     auditoria: function (id) { return buscar(api.data.auditorias, id); },
 
+    /** Número correlativo del conteo (#1, #2…); los conteos antiguos sin número se numeran por fecha de inicio. */
+    numeroAuditoria: function (a) { return numeroAuditoria(api.data.auditorias, a); },
+
+    /**
+     * Cambia el período (desde–hasta, AAAA-MM-DD) del conteo en curso. Las cantidades físicas ya
+     * escritas se conservan; el stock inicial, ingresos, vendido y esperado se recalculan.
+     */
+    cambiarRangoAuditoria: function (id, desde, hasta) {
+      Auth.exigirAdmin();
+      var a = api.auditoria(id);
+      if (!a || a.estado !== 'en_curso') throw new Error('El conteo no está en curso.');
+      if (!fechaValida(desde) || !fechaValida(hasta)) throw new Error('Escriba las fechas "Desde" y "Hasta" completas.');
+      if (desde > hasta) throw new Error('La fecha "Desde" no puede ser posterior a "Hasta".');
+      if (hasta > U.fechaInput()) throw new Error('La fecha "Hasta" no puede ser posterior a hoy.');
+      if (a.desde === desde && a.hasta === hasta) return a;
+      a.desde = desde;
+      a.hasta = hasta;
+      a.fecha = hasta;
+      api.guardar();
+      return a;
+    },
+
     auditoriaEnCurso: function () {
       return api.data.auditorias.find(function (a) { return a.estado === 'en_curso'; }) || null;
     },
@@ -722,8 +777,10 @@ var DB = (function () {
       if (!fechaValida(hasta)) hasta = U.fechaInput(hoy);
       if (!fechaValida(desde)) desde = U.fechaInput(new Date(hoy.getFullYear(), hoy.getMonth(), 1));
       if (desde > hasta) throw new Error('La fecha "Desde" no puede ser posterior a "Hasta".');
+      if (hasta > U.fechaInput(hoy)) throw new Error('La fecha "Hasta" no puede ser posterior a hoy.');
       var a = {
-        id: U.uid(), fecha: hasta, desde: desde, hasta: hasta, inicio: ahora(), estado: 'en_curso',
+        id: U.uid(), numero: api.data.auditorias.reduce(function (m, x) { return Math.max(m, numeroAuditoria(api.data.auditorias, x)); }, 0) + 1,
+        fecha: hasta, desde: desde, hasta: hasta, inicio: ahora(), estado: 'en_curso',
         nota: txt(nota), usuarioId: u.id, usuarioNombre: u.nombre,
         items: api.data.productos.slice().sort(function (x, y) { return x.nombre.localeCompare(y.nombre, 'es'); }).map(function (p) {
           return {
@@ -809,6 +866,8 @@ var DB = (function () {
         throw new Error('Registre al menos una cantidad contada antes de finalizar.');
       }
       var ajustes = 0;
+      var fin = ahora();
+      var nota = 'Conteo físico #' + numeroAuditoria(api.data.auditorias, a);
       var mov = a.desde ? movimientosStock(a.desde, a.hasta, a.id) : null;
       a.items.forEach(function (it) {
         var p = api.producto(it.productoId);
@@ -827,10 +886,16 @@ var DB = (function () {
         if (it.fisico === null || it.fisico === undefined || !p) return;
         it.diferencia = U.r3(it.fisico - it.esperado);
         // Se corrige el stock por la diferencia (si el período termina hoy, el stock queda igual a lo contado)
-        if (it.diferencia !== 0) { p.stock = U.r3(p.stock + it.diferencia); ajustes++; }
+        if (it.diferencia !== 0) {
+          var anterior = p.stock;
+          p.stock = U.r3(p.stock + it.diferencia);
+          ajustes++;
+          // Queda en el historial de ingresos como ajuste (no se vuelve a contar en la reconstrucción del stock)
+          api.data.ingresos.push(registroAjusteConteo(a, it, u, fin, nota, p, anterior));
+        }
       });
       a.estado = 'finalizada';
-      a.fin = ahora();
+      a.fin = fin;
       a.finalizadaPorId = u.id;
       a.finalizadaPorNombre = u.nombre;
       a.ajustes = ajustes;
@@ -1077,18 +1142,57 @@ var DB = (function () {
 
   function aplicarIngreso(u, p, cantidad, costo, nota, fecha, detalle) {
     cantidad = U.r3(U.num(cantidad));
+    var stockAnterior = p.stock;
     p.stock = U.sumaCant(p.stock, cantidad);
     if (costo !== null && costo !== undefined && costo !== '' && U.num(costo) > 0) {
       p.precioCompra = U.r2(U.num(costo));
     }
-    api.data.ingresos.push({
-      id: U.uid(), productoId: p.id, codigo: p.codigo, nombre: p.nombre, cantidad: cantidad,
-      costo: p.precioCompra, monto: U.mul(p.precioCompra, cantidad), nota: txt(nota),
-      fecha: fecha, usuarioId: u.id, usuarioNombre: u.nombre
-    });
-    var ing = api.data.ingresos[api.data.ingresos.length - 1];
-    if (p.granel || (p.unidad && p.unidad !== 'unidad')) ing.unidad = p.unidad;
+    var ing = registrarMovimientoStock('ingreso', u, p, {
+      cantidad: cantidad, stockAnterior: stockAnterior, stockNuevo: p.stock,
+      costo: p.precioCompra, monto: U.mul(p.precioCompra, cantidad), nota: txt(nota)
+    }, fecha);
     if (detalle) ing.detalle = txt(detalle).slice(0, 120);
+  }
+
+  /**
+   * Agrega un registro al historial de ingresos (api.data.ingresos). tipo:
+   *  'ingreso' = ingreso de mercadería (suma al "monto total al costo");
+   *  'alta'    = producto creado con stock inicial (cantidad = stock inicial, costo = precio de compra);
+   *  'ajuste'  = cambio de stock desde Productos o por un conteo físico (cantidad con signo);
+   *  'precio'  = cambio del precio de compra y/o venta (cantidad 0).
+   */
+  function registrarMovimientoStock(tipo, u, p, datos, fecha) {
+    var r = Object.assign({
+      id: U.uid(), tipo: tipo, productoId: p.id, codigo: p.codigo, nombre: p.nombre
+    }, datos, {
+      nota: txt(datos.nota), fecha: fecha || ahora(),
+      usuarioId: u ? u.id : null, usuarioNombre: u ? u.nombre : ''
+    });
+    if (p.granel || (p.unidad && p.unidad !== 'unidad')) r.unidad = p.unidad;
+    if (p.granel) r.granel = true;
+    api.data.ingresos.push(r);
+    return r;
+  }
+
+  /** Registro de historial del ajuste de un producto por un conteo finalizado (id fijo: no se duplica). */
+  function registroAjusteConteo(a, it, u, fecha, nota, p, anterior) {
+    var r = {
+      id: 'conteo-' + a.id + '-' + it.productoId, tipo: 'ajuste', auditoriaId: a.id,
+      productoId: it.productoId, codigo: it.codigo, nombre: it.nombre, cantidad: it.diferencia,
+      costo: U.r2(U.num(it.costo)), monto: U.mul(U.num(it.costo), it.diferencia), nota: nota, fecha: fecha,
+      usuarioId: u ? u.id : (a.finalizadaPorId || null), usuarioNombre: u ? u.nombre : (a.finalizadaPorNombre || '')
+    };
+    if (anterior !== undefined) { r.stockAnterior = U.r3(anterior); r.stockNuevo = U.r3(anterior + it.diferencia); }
+    if (p && (p.granel || (p.unidad && p.unidad !== 'unidad'))) r.unidad = p.unidad;
+    if (p && p.granel) r.granel = true;
+    return r;
+  }
+
+  /** Número del conteo: el guardado o, en conteos antiguos, su posición por fecha de inicio. */
+  function numeroAuditoria(lista, a) {
+    if (a.numero) return a.numero;
+    var orden = lista.slice().sort(function (x, y) { return String(x.inicio || '') < String(y.inicio || '') ? -1 : 1; });
+    return orden.indexOf(a) + 1 || lista.length + 1;
   }
 
   /** Presentación de compra por defecto: {nombre, contenido > 0} o null. */
@@ -1170,7 +1274,13 @@ var DB = (function () {
       var x = grupo[id] || (grupo[id] = { ingresos: 0, vendido: 0, ajustes: 0 });
       x[campo] = U.r3(x[campo] + (Number(n) || 0));
     };
-    api.data.ingresos.forEach(function (i) { sumar(i.fecha, i.productoId, 'ingresos', i.cantidad); });
+    api.data.ingresos.forEach(function (i) {
+      // Ingresos y altas de producto suman como ingresos; los ajustes de stock hechos en Productos, como
+      // ajustes. Los ajustes de conteos ya se cuentan abajo (desde las auditorías) y los cambios de precio no mueven stock.
+      var tipo = i.tipo || 'ingreso';
+      if (tipo === 'ingreso' || tipo === 'alta') sumar(i.fecha, i.productoId, 'ingresos', i.cantidad);
+      else if (tipo === 'ajuste' && !i.auditoriaId) sumar(i.fecha, i.productoId, 'ajustes', i.cantidad);
+    });
     api.data.ventas.forEach(function (v) {
       if (v.anulada) return;
       v.items.forEach(function (l) { sumar(v.fecha, l.productoId, 'vendido', l.cantidad); });
@@ -1303,6 +1413,20 @@ var DB = (function () {
     });
     out.ingresos.forEach(function (i) {
       if (i.monto === undefined) i.monto = U.mul(i.costo || 0, i.cantidad || 0);
+      if (TIPOS_REGISTRO.indexOf(i.tipo) < 0) i.tipo = 'ingreso'; // Registros anteriores: ingresos de mercadería
+    });
+    // Ajustes de conteos finalizados antes de este historial: se agregan una sola vez (id fijo)
+    var ids = {};
+    out.ingresos.forEach(function (i) { ids[i.id] = 1; });
+    out.auditorias.forEach(function (a) {
+      if (!a || a.estado !== 'finalizada' || !Array.isArray(a.items)) return;
+      var nota = 'Conteo físico #' + numeroAuditoria(out.auditorias, a);
+      a.items.forEach(function (it) {
+        if (!it.diferencia || typeof it.diferencia !== 'number') return;
+        if (ids['conteo-' + a.id + '-' + it.productoId]) return;
+        var p = out.productos.find(function (x) { return x.id === it.productoId; });
+        out.ingresos.push(registroAjusteConteo(a, it, null, a.fin || a.inicio, nota, p));
+      });
     });
     out.clientes.forEach(function (c) {
       c.id = c.id || U.uid();

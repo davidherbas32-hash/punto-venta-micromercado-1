@@ -533,3 +533,14 @@ fieldset.presentacion .nota { grid-column: 1 / -1; margin: 0; }
 .lote-total { font-size: 1.05rem; }
 .cab-movil.otra { background: var(--aviso-claro); color: #92400e; border-color: #fcd34d; }
 .nota.aviso { padding: .4rem .6rem; }
+
+/* Historial de ingresos: tipos de registro y conteo con fechas editables */
+.badge.tipo-alta { background: #e0e7ff; color: #3730a3; }
+.badge.tipo-ajuste { background: var(--aviso-claro); color: #92400e; }
+.badge.tipo-precio { background: #fce7f3; color: #9d174d; }
+.txt-suave { color: var(--texto-suave, #64748b); }
+#ing-tabla .ing-fecha, #ing-tabla .badge { white-space: nowrap; }
+.chip-rango { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .35rem; font-size: .9rem; padding: .2rem .6rem; }
+.chip-rango label { display: inline-flex; flex-direction: row; align-items: center; color: inherit; font-size: inherit; gap: .3rem; font-weight: 600; }
+.chip-rango input[type="date"] { font: inherit; padding: .15rem .3rem; border: 1px solid #d6b36a; border-radius: 6px; background: #fff; color: #1e293b; }
+.chip-rango input.invalido { border-color: var(--peligro); outline: 2px solid var(--peligro-claro); }

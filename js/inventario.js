@@ -438,44 +438,99 @@ var Ingresos = (function () {
     U.$('#ing-lector-estado').textContent = l.activo ? '· Lector: activo' : l.telefono ? '· Teléfono: entre con su usuario en el teléfono y escanee (📱 en la cabecera)' : '· Sin lector: escriba el nombre o el código';
   }
 
+  var TIPOS = {
+    ingreso: { txt: 'Ingreso', clase: 'ok' },
+    alta: { txt: 'Alta', clase: 'tipo-alta' },
+    ajuste: { txt: 'Ajuste de stock', clase: 'tipo-ajuste' },
+    precio: { txt: 'Cambio de precio', clase: 'tipo-precio' }
+  };
+  function tipoDe(i) { return TIPOS[i.tipo] ? i.tipo : 'ingreso'; }
+  /** ¿Suma al monto total al costo? (ingresos de mercadería y altas con stock inicial) */
+  function esEntrada(i) { var t = tipoDe(i); return t === 'ingreso' || t === 'alta'; }
+
+  /** ¿El registro es de un producto a granel? (los antiguos no lo guardan: se mira el producto) */
+  function granelDe(i) {
+    if (i.granel) return true;
+    var p = i.productoId ? DB.producto(i.productoId) : null;
+    return !!(p && p.granel && (p.unidad || 'unidad') === (i.unidad || 'unidad'));
+  }
+  /** Cantidad del registro con su unidad (a granel con 3 decimales). conSigno = "+" en las positivas. */
+  function cantReg(i, n, conSigno) {
+    n = Number(n) || 0;
+    var u = i.unidad && i.unidad !== 'unidad' ? ' ' + (DB.UNIDADES[i.unidad] || '') : '';
+    var t = granelDe(i) ? U.r3(Math.abs(n)).toFixed(3) : U.fmtCant(Math.abs(n));
+    return (n < 0 ? '−' : conSigno && n > 0 ? '+' : '') + t + u;
+  }
+  function hayStock(i) { return i.stockAnterior !== undefined && i.stockAnterior !== null && i.stockNuevo !== undefined && i.stockNuevo !== null; }
+
   function filtrados() {
     var r = U.rangoDia(U.$('#ing-desde').value, U.$('#ing-hasta').value);
     var q = U.$('#ing-buscar').value.trim().toLowerCase();
+    var tipo = U.$('#ing-tipo').value;
     return DB.data.ingresos.filter(function (i) {
       var t = new Date(i.fecha).getTime();
       if (t < r[0] || t > r[1]) return false;
+      if (tipo && tipoDe(i) !== tipo) return false;
       if (!q) return true;
-      return [i.nombre, i.codigo, i.nota, i.usuarioNombre].some(function (x) { return String(x || '').toLowerCase().indexOf(q) >= 0; });
-    }).sort(function (a, b) { return a.fecha < b.fecha ? 1 : -1; });
+      return [i.nombre, i.codigo, i.nota, i.usuarioNombre, TIPOS[tipoDe(i)].txt].some(function (x) { return String(x || '').toLowerCase().indexOf(q) >= 0; });
+    }).sort(function (a, b) {
+      // Más recientes primero (en la misma fecha y hora, el último registrado arriba)
+      return a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : DB.data.ingresos.indexOf(b) - DB.data.ingresos.indexOf(a);
+    });
+  }
+
+  /** Texto de los cambios de precio: "Compra 5.00 → 6.00 · Venta 7.00 → 8.00". */
+  function cambiosPrecio(i) {
+    var out = [];
+    if (i.compraAnterior !== i.compraNueva) out.push('Compra ' + U.fmt(i.compraAnterior) + ' → ' + U.fmt(i.compraNueva));
+    if (i.ventaAnterior !== i.ventaNueva) out.push('Venta ' + U.fmt(i.ventaAnterior) + ' → ' + U.fmt(i.ventaNueva));
+    return out;
+  }
+
+  function filaHtml(i) {
+    var tipo = tipoDe(i);
+    var precio = tipo === 'precio';
+    var cantidad = precio ? '—' : cantReg(i, i.cantidad, tipo === 'ajuste');
+    var clsCant = tipo === 'ajuste' ? (i.cantidad < 0 ? ' txt-peligro' : ' txt-ok') : '';
+    return '<tr data-tipo="' + e(tipo) + '"><td class="ing-fecha">' + e(U.fmtFecha(i.fecha)) + '</td>' +
+      '<td><span class="badge ' + TIPOS[tipo].clase + '">' + e(TIPOS[tipo].txt) + '</span></td>' +
+      '<td>' + e(i.nombre) + (i.codigo ? ' <small class="mono">' + e(i.codigo) + '</small>' : '') +
+      (i.detalle ? '<br><small class="nota">' + e(i.detalle) + '</small>' : '') + '</td>' +
+      '<td class="num' + clsCant + '">' + e(cantidad) + '</td>' +
+      '<td class="num">' + (hayStock(i) ? e(cantReg(i, i.stockAnterior) + ' → ' + cantReg(i, i.stockNuevo)) : '—') + '</td>' +
+      '<td class="num">' + (precio ? cambiosPrecio(i).map(e).join('<br>') : e(U.fmt(i.costo))) + '</td>' +
+      '<td class="num' + (tipo === 'ajuste' ? ' txt-suave' : '') + '"' + (tipo === 'ajuste' ? ' title="Valor del ajuste al costo (no suma al monto ingresado)"' : '') + '>' +
+      (precio ? '—' : e(U.fmt(i.monto))) + '</td>' +
+      '<td>' + e(i.usuarioNombre || '—') + '</td>' +
+      '<td>' + e(i.nota || '') + '</td></tr>';
   }
 
   function render() {
     var lista = filtrados();
     var tbody = U.$('#ing-tabla tbody');
     if (!lista.length) {
-      tbody.innerHTML = '<tr><td colspan="7" class="vacio">No hay ingresos de mercadería en el rango seleccionado.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="9" class="vacio">No hay registros en el rango seleccionado.</td></tr>';
     } else {
-      tbody.innerHTML = lista.map(function (i) {
-        return '<tr><td>' + e(U.fmtFecha(i.fecha)) + '</td>' +
-          '<td>' + e(i.nombre) + (i.codigo ? ' <small class="mono">' + e(i.codigo) + '</small>' : '') +
-          (i.detalle ? '<br><small class="nota">' + e(i.detalle) + '</small>' : '') + '</td>' +
-          '<td class="num">' + e(U.fmtCant(i.cantidad) + (i.unidad ? ' ' + (DB.UNIDADES[i.unidad] || '') : '')) + '</td>' +
-          '<td class="num">' + e(U.fmt(i.costo)) + '</td>' +
-          '<td class="num">' + e(U.fmt(i.monto)) + '</td>' +
-          '<td>' + e(i.usuarioNombre || '—') + '</td>' +
-          '<td>' + e(i.nota || '') + '</td></tr>';
-      }).join('');
+      tbody.innerHTML = lista.map(filaHtml).join('');
     }
-    var total = U.sum(lista.map(function (i) { return i.monto; }));
-    var unidades = U.r3(lista.reduce(function (s, i) { return s + (Number(i.cantidad) || 0); }, 0));
+    // Monto total al costo: solo ingresos y altas. Los ajustes y cambios de precio tienen su propio total.
+    var entradas = lista.filter(esEntrada);
+    var ajustes = lista.filter(function (i) { return tipoDe(i) === 'ajuste'; });
+    var precios = lista.filter(function (i) { return tipoDe(i) === 'precio'; });
+    var total = U.sum(entradas.map(function (i) { return i.monto; }));
+    var valorAjustes = U.sum(ajustes.map(function (i) { return i.monto; }));
+    var unidades = U.r3(entradas.reduce(function (s, i) { return s + (Number(i.cantidad) || 0); }, 0));
     var productos = {};
-    lista.forEach(function (i) { productos[i.productoId || i.nombre] = 1; });
+    entradas.forEach(function (i) { productos[i.productoId || i.nombre] = 1; });
     U.$('#ing-tarjetas').innerHTML =
       '<div class="tarjeta"><span>Período</span><strong>' + e(periodo('#ing-desde', '#ing-hasta')) + '</strong></div>' +
-      '<div class="tarjeta"><span>Ingresos registrados</span><strong id="ing-total-cantidad">' + e(lista.length) + '</strong></div>' +
-      '<div class="tarjeta"><span>Productos distintos / unidades</span><strong>' + e(Object.keys(productos).length + ' / ' + U.fmtCant(unidades)) + '</strong></div>' +
-      '<div class="tarjeta t-ok"><span>Monto total al costo</span><strong id="ing-total-monto">' + e(U.fmt(total)) + '</strong></div>';
-    U.$('#ing-resumen').innerHTML = e(lista.length + ' ingreso(s)') + ' · Monto total al costo: <strong>' + e(U.fmt(total)) + '</strong>';
+      '<div class="tarjeta"><span>Registros</span><strong id="ing-total-cantidad">' + e(lista.length) + '</strong></div>' +
+      '<div class="tarjeta"><span>Ingresos y altas: productos / unidades</span><strong>' + e(entradas.length + ' · ' + Object.keys(productos).length + ' / ' + U.fmtCant(unidades)) + '</strong></div>' +
+      '<div class="tarjeta t-ok"><span>Monto total al costo (ingresos y altas)</span><strong id="ing-total-monto">' + e(U.fmt(total)) + '</strong></div>' +
+      '<div class="tarjeta t-aviso"><span>Ajustes de stock (' + e(ajustes.length) + ') · valor al costo</span><strong id="ing-total-ajustes">' + e(U.fmt(valorAjustes)) + '</strong></div>' +
+      '<div class="tarjeta"><span>Cambios de precio</span><strong id="ing-total-precios">' + e(precios.length) + '</strong></div>';
+    U.$('#ing-resumen').innerHTML = e(lista.length + ' registro(s)') + ' · Monto total al costo (ingresos y altas): <strong>' + e(U.fmt(total)) + '</strong>' +
+      (ajustes.length ? ' · Ajustes de stock: ' + e(U.fmt(valorAjustes)) + ' (no suman al monto)' : '');
   }
 
   /** Texto del período elegido ("01/11/2026 al 30/11/2026"). */
@@ -538,25 +593,48 @@ var Ingresos = (function () {
 
   function exportar() {
     var lista = filtrados();
+    var num = function (v) { return v === undefined || v === null ? '' : v; };
+    var entradas = lista.filter(esEntrada);
+    var ajustes = lista.filter(function (i) { return tipoDe(i) === 'ajuste'; });
     XLSX.descargar('ingresos-mercaderia-' + (U.$('#ing-desde').value || 'inicio') + '_' + (U.$('#ing-hasta').value || 'hoy'), [{
-      nombre: 'Ingresos de mercadería', moneda: [4, 5],
-      filas: [['Fecha', 'Código', 'Producto', 'Cantidad', 'Costo unitario', 'Monto', 'Usuario', 'Notas', 'Unidad', 'Presentación']].concat(lista.map(function (i) {
-        return [U.fmtFecha(i.fecha), i.codigo || '', i.nombre, i.cantidad, i.costo, i.monto, i.usuarioNombre || '', i.nota || '',
-          DB.UNIDADES[i.unidad] || DB.UNIDADES.unidad, i.detalle || ''];
-      })).concat([['', '', 'TOTAL', '', '', U.sum(lista.map(function (i) { return i.monto; })), '', '', '', '']]),
-      negritas: [lista.length + 1]
+      nombre: 'Ingresos de mercadería', moneda: [8, 9, 10, 11, 12, 13],
+      filas: [['Fecha y hora', 'Tipo', 'Código', 'Producto', 'Cantidad', 'Unidad', 'Stock anterior', 'Stock nuevo', 'Costo unitario', 'Monto',
+        'Precio compra anterior', 'Precio compra nuevo', 'Precio venta anterior', 'Precio venta nuevo', 'Usuario', 'Notas', 'Presentación']]
+        .concat(lista.map(function (i) {
+          var precio = tipoDe(i) === 'precio';
+          return [U.fmtFecha(i.fecha), TIPOS[tipoDe(i)].txt, i.codigo || '', i.nombre, precio ? '' : i.cantidad,
+            DB.UNIDADES[i.unidad] || DB.UNIDADES.unidad, num(i.stockAnterior), num(i.stockNuevo), i.costo, precio ? '' : i.monto,
+            precio ? i.compraAnterior : '', precio ? i.compraNueva : '', precio ? i.ventaAnterior : '', precio ? i.ventaNueva : '',
+            i.usuarioNombre || '', i.nota || '', i.detalle || ''];
+        }))
+        .concat([['', '', '', 'TOTAL INGRESOS Y ALTAS (al costo)', '', '', '', '', '', U.sum(entradas.map(function (i) { return i.monto; })), '', '', '', '', '', '', ''],
+          ['', '', '', 'AJUSTES DE STOCK (valor al costo, no suma)', '', '', '', '', '', U.sum(ajustes.map(function (i) { return i.monto; })), '', '', '', '', '', '', '']]),
+      negritas: [lista.length + 1, lista.length + 2]
     }]);
   }
 
-  var rangoTocado = false; // El usuario cambió las fechas (si no, siguen al mes actual)
+  var rangoTocado = false; // El usuario cambió las fechas (si no: todo el historial hasta hoy)
 
-  /** Al entrar: período del mes actual (salvo que el usuario haya elegido otro) y lista cargada. */
+  /** Período por defecto: desde el primer registro (Desde vacío) hasta hoy. */
+  function rangoPorDefecto() {
+    U.$('#ing-desde').value = '';
+    U.$('#ing-hasta').value = U.fechaInput();
+  }
+
+  /** Al entrar: todo el historial hasta hoy (salvo que el usuario haya elegido otro período) y lista cargada. */
   function mostrar() {
-    if (!rangoTocado) mesActual('#ing-desde', '#ing-hasta');
+    if (!rangoTocado) rangoPorDefecto();
     render();
     renderLote();
     estadoLector();
     setTimeout(function () { if (!U.modalAbierto() && !Lector.editable(document.activeElement)) U.$('#ing-scan').focus(); }, 0);
+  }
+
+  /** Vuelve a dibujar el historial (tras un ingreso, un alta o un cambio desde Productos o el conteo). */
+  function refrescarHistorial() {
+    if (!U.$('#ing-tabla')) return;
+    if (!rangoTocado) rangoPorDefecto();
+    render();
   }
 
   function actualizar() {
@@ -565,11 +643,12 @@ var Ingresos = (function () {
   }
 
   function iniciar() {
-    mesActual('#ing-desde', '#ing-hasta');
+    rangoPorDefecto();
     ['#ing-desde', '#ing-hasta'].forEach(function (s) {
       U.$(s).addEventListener('change', function () { rangoTocado = true; render(); });
     });
     U.$('#ing-buscar').addEventListener('input', render);
+    U.$('#ing-tipo').addEventListener('change', render);
     U.$('#ing-nuevo').addEventListener('click', nuevo);
     U.$('#ing-excel').addEventListener('click', exportar);
     U.$('#ing-actualizar').addEventListener('click', actualizar);
@@ -577,7 +656,7 @@ var Ingresos = (function () {
   }
 
   return {
-    iniciar: iniciar, mostrar: mostrar, periodo: periodo, escaneado: escaneado, agregarALote: agregarALote,
+    iniciar: iniciar, mostrar: mostrar, refrescarHistorial: refrescarHistorial, periodo: periodo, escaneado: escaneado, agregarALote: agregarALote,
     aceptaEscaneoConModal: aceptaEscaneoConModal, registrarLote: registrarLote, vaciarLote: vaciarLote, resumen: resumen, lote: function () { return lote.map(function (x) { return Object.assign({}, x, efectivo(x)); }); }
   };
 })();
@@ -636,7 +715,7 @@ var Auditoria = (function () {
     return '<div class="tabla-scroll"><table class="tabla compacta" id="' + id + '"><thead><tr>' +
       '<th>Código</th><th>Producto</th><th>Ubicación</th>' +
       (conRango ? '<th class="num">Stock inicial</th><th class="num">+ Ingresos</th><th class="num">− Vendido</th>' +
-        (conAjustes ? '<th class="num" title="Ajustes de otros conteos finalizados en el período">± Ajustes</th>' : '') : '') +
+        (conAjustes ? '<th class="num" title="Ajustes de stock del período: cambios hechos en Productos y diferencias de otros conteos finalizados">± Ajustes</th>' : '') : '') +
       '<th class="num">' + (conRango ? '= ' : '') + 'Stock esperado</th><th class="num">Físico</th>' +
       '<th class="num">Diferencia</th><th class="num">Costo</th><th class="num">Valor dif.</th></tr></thead><tbody>' +
       (filas.length ? filas.map(function (f) { return filaHtml(f, editable, conRango, conAjustes); }).join('')
@@ -661,7 +740,10 @@ var Auditoria = (function () {
     if (a) {
       var cr = DB.cruceAuditoria(a);
       html += '<div class="panel">' +
-        '<div class="cab-panel"><h2>Conteo en curso <span class="badge aviso" id="aud-periodo">' + (a.desde ? 'del ' : '') + e(periodoTxt(a)) + '</span></h2>' +
+        '<div class="cab-panel"><h2>Conteo en curso <span class="badge aviso chip-rango" id="aud-periodo">' +
+        '<label>del <input type="date" id="aud-desde" value="' + e(a.desde || '') + '" max="' + e(U.fechaInput()) + '" aria-label="Desde (inicio del período del conteo)"></label> ' +
+        '<label>al <input type="date" id="aud-hasta" value="' + e(a.hasta || '') + '" max="' + e(U.fechaInput()) + '" aria-label="Hasta (fin del período del conteo)"></label>' +
+        '</span></h2>' +
         '<div class="acciones">' +
         '<button type="button" class="btn" id="aud-excel">⬇ Exportar cruce (Excel)</button>' +
         '<button type="button" class="btn peligro" id="aud-cancelar">Cancelar conteo</button>' +
@@ -670,9 +752,11 @@ var Auditoria = (function () {
         '<p class="nota">Iniciado por ' + e(a.usuarioNombre) + ' el ' + e(U.fmtFecha(a.inicio)) + (a.nota ? ' · ' + e(a.nota) : '') +
         '. Escriba la cantidad contada en la columna <strong>Físico</strong> (Enter pasa al siguiente). ' +
         (a.desde ? 'Stock esperado = stock inicial (al empezar el período) + ingresos − vendido (sin anuladas) en el período. ' +
-          'El stock inicial se reconstruye con los movimientos registrados; "≈" indica que no se pudo y se usa el stock al iniciar el conteo. '
+          'El stock inicial se reconstruye con los movimientos registrados (ingresos, altas, ajustes de stock y ventas); "≈" indica que no se pudo y se usa el stock al iniciar el conteo. '
           : 'El stock esperado es el stock actual del sistema. ') +
         'Al finalizar, el stock de los productos contados se corrige por la diferencia.</p>' +
+        '<p class="nota nota-rango">Puede escribir otras fechas en <strong>del … al …</strong>: el stock inicial, los ingresos, ' +
+        'lo vendido y el esperado se recalculan al momento y se conservan las cantidades físicas ya escritas.</p>' +
         '<div id="aud-resumen">' + tarjetas(cr.totales, cr.filas.length) + '</div>' +
         '<div class="barra-filtros">' +
         '<input type="search" id="aud-buscar" placeholder="Buscar producto, código o ubicación" value="' + e(filtro.q) + '">' +
@@ -684,8 +768,8 @@ var Auditoria = (function () {
         '<p>Registra lo que realmente hay en los estantes y lo compara con el stock del sistema. Al finalizar se ajusta el stock ' +
         'y queda guardado el historial con las diferencias en unidades y en valor al costo.</p>' +
         '<form id="aud-iniciar" class="form-linea" autocomplete="off">' +
-        '<label>Desde <input type="date" name="desde" value="' + e(U.fechaInput(new Date(new Date().getFullYear(), new Date().getMonth(), 1))) + '"></label>' +
-        '<label>Hasta <input type="date" name="hasta" value="' + e(U.fechaInput()) + '"></label>' +
+        '<label>Desde <input type="date" name="desde" required max="' + e(U.fechaInput()) + '" value="' + e(U.fechaInput(new Date(new Date().getFullYear(), new Date().getMonth(), 1))) + '"></label>' +
+        '<label>Hasta <input type="date" name="hasta" required max="' + e(U.fechaInput()) + '" value="' + e(U.fechaInput()) + '"></label>' +
         '<label>Nota <input type="text" name="nota" maxlength="80" placeholder="Ej.: inventario de fin de mes"></label>' +
         '<button type="submit" class="btn primario">Iniciar conteo</button></form></div>';
     }
@@ -742,10 +826,11 @@ var Auditoria = (function () {
     if (a) {
       U.$('#aud-modo').value = filtro.modo;
       conectarTabla(a);
+      conectarRango(a);
       U.$('#aud-buscar').addEventListener('input', function (ev) {
         filtro.q = ev.target.value;
         var cr = DB.cruceAuditoria(a);
-        U.$('#aud-tabla').outerHTML = tablaCruce(filtrar(cr.filas), true, 'aud-tabla', a);
+        U.$('#aud-tabla').closest('.tabla-scroll').outerHTML = tablaCruce(filtrar(cr.filas), true, 'aud-tabla', a);
         conectarTabla(a);
       });
       U.$('#aud-modo').addEventListener('change', function (ev) { filtro.modo = ev.target.value; render(); });
@@ -769,6 +854,7 @@ var Auditoria = (function () {
         try { fin = DB.finalizarAuditoria(a.id); } catch (err) { U.toast(err.message, 'error'); return; }
         U.toast('Conteo finalizado: ' + fin.ajustes + ' producto(s) ajustado(s).');
         render();
+        if (window.Ingresos) Ingresos.refrescarHistorial(); // Los ajustes del conteo quedan en el historial de ingresos
         App.actualizarEstado();
       });
     }
@@ -782,6 +868,56 @@ var Auditoria = (function () {
         if (b.getAttribute('data-acc') === 'excel') exportar(x); else ver(x);
       });
     }
+  }
+
+  /** Vuelve a dibujar tarjetas y tabla del cruce (sin tocar los campos de fecha que se están escribiendo). */
+  function redibujarCruce(a) {
+    var cr = DB.cruceAuditoria(a);
+    U.$('#aud-resumen').innerHTML = tarjetas(cr.totales, cr.filas.length);
+    U.$('#aud-tabla').closest('.tabla-scroll').outerHTML = tablaCruce(filtrar(cr.filas), true, 'aud-tabla', a);
+    conectarTabla(a);
+  }
+
+  /**
+   * Fechas del conteo en curso escritas a mano en la cabecera ("del … al …"): con una fecha completa y
+   * válida se guarda el período y se recalcula el cruce al momento (las cantidades físicas se conservan).
+   * Una fecha inválida se marca; al salir del campo se avisa y vuelve a la fecha guardada.
+   */
+  function conectarRango(a) {
+    var fd = U.$('#aud-desde'), fh = U.$('#aud-hasta');
+    var aplicar = function (avisar) {
+      var d = fd.value, h = fh.value;
+      var completo = /^\d{4}-\d{2}-\d{2}$/.test(d) && /^\d{4}-\d{2}-\d{2}$/.test(h) && d >= '2000' && h >= '2000';
+      if (!completo) { if (avisar) error('Escriba las fechas "del" y "al" completas.'); return; }
+      if (d === a.desde && h === a.hasta) { marcar(''); return; }
+      var conRango = !!a.desde;
+      try { DB.cambiarRangoAuditoria(a.id, d, h); } catch (err) { if (avisar) error(err.message); else marcar(err.message); return; }
+      marcar('');
+      if (!conRango) { render(); return; } // Conteo antiguo sin período: cambian las columnas
+      redibujarCruce(a);
+    };
+    var marcar = function (msg) {
+      [fd, fh].forEach(function (f) { f.classList.toggle('invalido', !!msg); f.title = msg; });
+    };
+    var error = function (msg) {
+      U.toast(msg, 'error');
+      fd.value = a.desde || '';
+      fh.value = a.hasta || '';
+      marcar('');
+    };
+    [fd, fh].forEach(function (f) {
+      f.addEventListener('change', function () { aplicar(false); });
+      f.addEventListener('blur', function () {
+        setTimeout(function () {
+          // Al pasar de un campo de fecha al otro no se avisa todavía
+          if (document.activeElement === fd || document.activeElement === fh) return;
+          if (fd.value !== (a.desde || '') || fh.value !== (a.hasta || '')) aplicar(true);
+        }, 0);
+      });
+      f.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') { ev.preventDefault(); aplicar(true); }
+      });
+    });
   }
 
   // Tras redibujar solo la tabla (búsqueda), se vuelven a conectar sus eventos

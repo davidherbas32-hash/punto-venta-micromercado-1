@@ -168,6 +168,7 @@ var Productos = (function () {
             }
             U.toast(existente ? 'Producto actualizado.' : 'Producto creado' + (guardado.codigoInterno && !existente ? ' con código interno ' + guardado.codigo : '') + '.');
             refrescar();
+            if (window.Ingresos) Ingresos.refrescarHistorial(); // El historial registra altas, ajustes y cambios de precio
             if (op.alGuardar) op.alGuardar(guardado);
           }
         }
@@ -200,6 +201,7 @@ var Productos = (function () {
               return false;
             }
             refrescar();
+            if (window.Ingresos) Ingresos.refrescarHistorial();
             if (alTerminar) alTerminar();
           }
         }

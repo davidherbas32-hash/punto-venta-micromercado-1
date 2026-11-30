@@ -326,10 +326,17 @@
           </div>
         </div>
         <div class="panel">
-          <h2>Historial de ingresos</h2>
+          <h2>Historial de ingresos <small class="nota">Ingresos, altas de productos, ajustes de stock y cambios de precio</small></h2>
           <div class="barra-filtros">
-            <label>Desde <input type="date" id="ing-desde"></label>
+            <label>Desde <input type="date" id="ing-desde" title="Vacío = desde el primer registro"></label>
             <label>Hasta <input type="date" id="ing-hasta"></label>
+            <label>Tipo <select id="ing-tipo">
+              <option value="">Todos</option>
+              <option value="ingreso">Ingreso</option>
+              <option value="alta">Alta de producto</option>
+              <option value="ajuste">Ajuste de stock</option>
+              <option value="precio">Cambio de precio</option>
+            </select></label>
             <input type="search" id="ing-buscar" placeholder="Buscar producto, nota o usuario" aria-label="Buscar ingresos">
             <button type="button" class="btn primario btn-actualizar" id="ing-actualizar">ACTUALIZAR INGRESOS</button>
           </div>
@@ -337,8 +344,9 @@
           <div class="tabla-scroll">
             <table class="tabla" id="ing-tabla">
               <thead>
-                <tr><th>Fecha</th><th>Producto</th><th class="num">Cantidad</th><th class="num">Costo unit.</th>
-                  <th class="num">Monto</th><th>Usuario</th><th>Notas</th></tr>
+                <tr><th>Fecha y hora</th><th>Tipo</th><th>Producto</th><th class="num">Cantidad</th>
+                  <th class="num">Stock anterior → nuevo</th><th class="num">Costo / Precio</th>
+                  <th class="num">Monto</th><th>Usuario</th><th>Nota</th></tr>
               </thead>
               <tbody></tbody>
             </table>
