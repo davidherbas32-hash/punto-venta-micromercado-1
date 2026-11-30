@@ -70,6 +70,9 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.Handle("/__datos", alm)
+	puente := nuevoPuente(carpeta, sub)
+	puente.registrar(mux)
+	defer puente.desactivar()
 	mux.HandleFunc("/__latido", func(w http.ResponseWriter, r *http.Request) {
 		ultimoLatido.Store(time.Now().Unix())
 		w.WriteHeader(204)
