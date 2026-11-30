@@ -4,8 +4,9 @@
 // (o en el navegador predeterminado). El puerto es fijo para que los datos
 // (localStorage) se conserven entre usos.
 //
-// Los datos se guardan en %LOCALAPPDATA%\PuntoVentaMicromercado\datos.json
-// con copias de seguridad por hora (ver datos.go).
+// Los datos se guardan en la base SQLite
+// %LOCALAPPDATA%\PuntoVentaMicromercado\puntoventa.db con copias de seguridad
+// por hora (ver datos.go).
 //
 // La página envía un "latido" cada pocos segundos; cuando todas las ventanas
 // se cierran y dejan de llegar latidos, el programa termina solo.
@@ -60,8 +61,15 @@ func main() {
 	indice, _ := archivos.ReadFile("index.html")
 	indice = bytes.Replace(indice, []byte("</body>"), []byte(scriptLatido+"</body>"), 1)
 
+	alm, err := abrirAlmacen(carpeta)
+	if err != nil {
+		mensaje("No se pudo abrir la base de datos del Punto de Venta:\n\n" + err.Error())
+		return
+	}
+	defer alm.cerrar()
+
 	mux := http.NewServeMux()
-	mux.Handle("/__datos", nuevoAlmacen(carpeta))
+	mux.Handle("/__datos", alm)
 	mux.HandleFunc("/__latido", func(w http.ResponseWriter, r *http.Request) {
 		ultimoLatido.Store(time.Now().Unix())
 		w.WriteHeader(204)
