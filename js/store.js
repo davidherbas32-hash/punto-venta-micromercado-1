@@ -3,7 +3,9 @@
 
 var DB = (function () {
   var CLAVE = 'pos_micromercado_v1';
-  var VERSION = 1;
+  var VERSION = 2;
+  var USUARIO_INICIAL = 'admin';
+  var CLAVE_INICIAL = 'admin123';
 
   function configInicial() {
     return {
@@ -24,6 +26,7 @@ var DB = (function () {
       ventas: [],
       cajas: [],
       ingresos: [],
+      usuarios: [],
       secuencia: { venta: 0 },
       sembrado: false
     };
@@ -64,11 +67,13 @@ var DB = (function () {
       } else {
         api.data = vacio();
       }
+      var cambio = asegurarAdmin(api.data);
       if (!api.data.sembrado) {
         sembrar();
         api.data.sembrado = true;
-        api.guardar();
+        cambio = true;
       }
+      if (cambio) api.guardar();
     },
 
     guardar: function () {
@@ -91,6 +96,7 @@ var DB = (function () {
     },
 
     guardarProducto: function (p) {
+      Auth.exigirAdmin();
       var codigo = String(p.codigo || '').trim();
       if (codigo) {
         var dup = api.data.productos.find(function (x) { return x.codigo === codigo && x.id !== p.id; });
@@ -122,11 +128,13 @@ var DB = (function () {
     },
 
     eliminarProducto: function (id) {
+      Auth.exigirAdmin();
       api.data.productos = api.data.productos.filter(function (p) { return p.id !== id; });
       api.guardar();
     },
 
     ingresarStock: function (id, cantidad, costo, nota) {
+      Auth.exigirAdmin();
       var p = api.producto(id);
       if (!p) throw new Error('Producto no encontrado.');
       cantidad = U.r3(U.num(cantidad));
@@ -154,18 +162,34 @@ var DB = (function () {
         .sort(function (a, b) { return a.stock - b.stock; });
     },
 
-    /* ---------- Caja ---------- */
-    cajaAbierta: function () {
-      return api.data.cajas.find(function (c) { return c.estado === 'abierta'; }) || null;
+    /* ---------- Caja (cada usuario tiene su propia caja) ---------- */
+    /** Caja abierta de un usuario (por defecto, el usuario con sesión iniciada). */
+    cajaAbierta: function (usuarioId) {
+      if (usuarioId === undefined) {
+        var u = Auth.usuario();
+        if (!u) return null;
+        usuarioId = u.id;
+      }
+      return api.data.cajas.find(function (c) { return c.estado === 'abierta' && c.usuarioId === usuarioId; }) || null;
+    },
+
+    cajasAbiertas: function () {
+      return api.data.cajas.filter(function (c) { return c.estado === 'abierta'; });
+    },
+
+    caja: function (id) {
+      return api.data.cajas.find(function (c) { return c.id === id; }) || null;
     },
 
     abrirCaja: function (montoInicial, nota) {
-      if (api.cajaAbierta()) throw new Error('Ya hay una caja abierta.');
+      var u = Auth.exigirCajero();
+      if (api.cajaAbierta(u.id)) throw new Error('Usted ya tiene una caja abierta.');
       var monto = U.r2(U.num(montoInicial));
       if (monto < 0) throw new Error('El monto inicial no puede ser negativo.');
       var c = {
         id: U.uid(), estado: 'abierta', apertura: new Date().toISOString(),
-        montoInicial: monto, nota: String(nota || '')
+        montoInicial: monto, nota: String(nota || ''),
+        usuarioId: u.id, usuarioNombre: u.nombre
       };
       api.data.cajas.push(c);
       api.guardar();
@@ -182,9 +206,12 @@ var DB = (function () {
       return { cantidad: ventas.length, metodos: metodos, total: total, esperado: esperado };
     },
 
-    cerrarCaja: function (contado, nota) {
-      var c = api.cajaAbierta();
-      if (!c) throw new Error('No hay caja abierta.');
+    /** Cierra una caja. La cajera solo puede cerrar la suya; el administrador puede cerrar cualquiera (p. ej. si quedó abierta). */
+    cerrarCaja: function (cajaId, contado, nota) {
+      var u = Auth.exigirSesion();
+      var c = api.caja(cajaId);
+      if (!c || c.estado !== 'abierta') throw new Error('No hay caja abierta.');
+      if (c.usuarioId !== u.id && u.rol !== 'admin') throw new Error('Solo puede cerrar su propia caja.');
       var r = api.resumenCaja(c);
       c.estado = 'cerrada';
       c.cierre = new Date().toISOString();
@@ -193,6 +220,8 @@ var DB = (function () {
       c.diferencia = U.sub(c.contado, r.esperado);
       c.resumen = r;
       c.notaCierre = String(nota || '');
+      c.cerradoPorId = u.id;
+      c.cerradoPorNombre = u.nombre;
       api.guardar();
       return c;
     },
@@ -203,6 +232,9 @@ var DB = (function () {
      * pago: {metodo, recibido, descuento}
      */
     registrarVenta: function (items, pago) {
+      var u = Auth.exigirCajero();
+      var caja = api.cajaAbierta(u.id);
+      if (!caja) throw new Error('Debe abrir su caja antes de vender.');
       if (!items.length) throw new Error('El carrito está vacío.');
       var lineas = items.map(function (it) {
         var p = api.producto(it.productoId);
@@ -222,7 +254,6 @@ var DB = (function () {
       var metodo = ['efectivo', 'qr', 'tarjeta'].indexOf(pago.metodo) >= 0 ? pago.metodo : 'efectivo';
       var recibido = metodo === 'efectivo' ? U.r2(U.num(pago.recibido)) : total;
       if (metodo === 'efectivo' && recibido < total) throw new Error('El monto recibido es menor al total.');
-      var caja = api.cajaAbierta();
 
       lineas.forEach(function (l) {
         var p = api.producto(l.productoId);
@@ -241,6 +272,8 @@ var DB = (function () {
         recibido: recibido,
         cambio: U.sub(recibido, total),
         cajaId: caja ? caja.id : null,
+        usuarioId: u.id,
+        usuarioNombre: u.nombre,
         anulada: false
       };
       api.data.ventas.push(venta);
@@ -253,6 +286,7 @@ var DB = (function () {
     },
 
     anularVenta: function (id, motivo) {
+      var admin = Auth.exigirAdmin();
       var v = api.venta(id);
       if (!v) throw new Error('Venta no encontrada.');
       if (v.anulada) throw new Error('La venta ya está anulada.');
@@ -267,12 +301,129 @@ var DB = (function () {
       v.anulada = true;
       v.fechaAnulacion = new Date().toISOString();
       v.motivoAnulacion = String(motivo || '');
+      v.anuladaPorId = admin.id;
+      v.anuladaPorNombre = admin.nombre;
       api.guardar();
       return v;
     },
 
+    /* ---------- Usuarios ---------- */
+    usuario: function (id) {
+      return api.data.usuarios.find(function (u) { return u.id === id; }) || null;
+    },
+
+    /** Busca por nombre de usuario sin distinguir mayúsculas/minúsculas. */
+    porUsuario: function (nombreUsuario) {
+      var k = String(nombreUsuario || '').trim().toLowerCase();
+      if (!k) return null;
+      return api.data.usuarios.find(function (u) { return u.usuario.toLowerCase() === k; }) || null;
+    },
+
+    adminsActivos: function () {
+      return api.data.usuarios.filter(function (u) { return u.rol === 'admin' && u.activo; });
+    },
+
+    /**
+     * Crea o edita un usuario (solo administrador).
+     * u: { id?, nombre, usuario, rol, activo, clave (obligatoria al crear) }
+     */
+    guardarUsuario: function (u) {
+      var yo = Auth.exigirAdmin();
+      var existente = u.id ? api.usuario(u.id) : null;
+      if (u.id && !existente) throw new Error('Usuario no encontrado.');
+      var limpio = {
+        nombre: String(u.nombre || '').trim(),
+        usuario: String(u.usuario || '').trim(),
+        rol: u.rol === 'admin' ? 'admin' : 'cajero',
+        activo: u.activo === undefined ? (existente ? existente.activo : true) : !!u.activo
+      };
+      if (!limpio.nombre) throw new Error('El nombre completo es obligatorio.');
+      if (!/^\S{3,30}$/.test(limpio.usuario)) throw new Error('El usuario debe tener entre 3 y 30 caracteres, sin espacios.');
+      var dup = api.porUsuario(limpio.usuario);
+      if (dup && (!existente || dup.id !== existente.id)) throw new Error('El usuario "' + limpio.usuario + '" ya existe.');
+      if (existente) {
+        if (existente.id === yo.id && (limpio.rol !== 'admin' || !limpio.activo)) {
+          throw new Error('No puede quitarse el rol de administrador ni desactivar su propio usuario.');
+        }
+        if (existente.rol === 'admin' && existente.activo && (limpio.rol !== 'admin' || !limpio.activo) &&
+            api.adminsActivos().length <= 1) {
+          throw new Error('Debe quedar al menos un administrador activo.');
+        }
+        Object.assign(existente, limpio);
+        // Mantener el nombre actualizado en su caja abierta
+        api.data.cajas.forEach(function (c) {
+          if (c.usuarioId === existente.id && c.estado === 'abierta') c.usuarioNombre = existente.nombre;
+        });
+        api.guardar();
+        return existente;
+      }
+      validarClave(u.clave);
+      var sal = Auth.nuevaSal();
+      var nuevo = Object.assign({
+        id: U.uid(), sal: sal, hash: Auth.hashClave(sal, u.clave),
+        debeCambiarClave: false, creado: new Date().toISOString(), ultimoIngreso: null
+      }, limpio);
+      api.data.usuarios.push(nuevo);
+      api.guardar();
+      return nuevo;
+    },
+
+    /**
+     * Cambia la contraseña. El administrador puede cambiar la de cualquiera;
+     * cada usuario puede cambiar la suya indicando la contraseña actual.
+     */
+    cambiarClave: function (id, nueva, actual) {
+      var yo = Auth.exigirSesion(true);
+      if (yo.debeCambiarClave && id !== yo.id) throw new Error('Debe cambiar su contraseña antes de continuar.');
+      var u = api.usuario(id);
+      if (!u) throw new Error('Usuario no encontrado.');
+      if (u.id !== yo.id && yo.rol !== 'admin') throw new Error('Solo el administrador puede cambiar contraseñas de otros usuarios.');
+      if (u.id === yo.id && actual !== undefined && !Auth.claveCorrecta(u, actual)) {
+        throw new Error('La contraseña actual no es correcta.');
+      }
+      validarClave(nueva);
+      if (Auth.claveCorrecta(u, nueva) && u.debeCambiarClave) throw new Error('La nueva contraseña debe ser distinta de la actual.');
+      u.sal = Auth.nuevaSal();
+      u.hash = Auth.hashClave(u.sal, nueva);
+      u.debeCambiarClave = false;
+      api.guardar();
+      return u;
+    },
+
+    eliminarUsuario: function (id) {
+      var yo = Auth.exigirAdmin();
+      var u = api.usuario(id);
+      if (!u) throw new Error('Usuario no encontrado.');
+      if (u.id === yo.id) throw new Error('No puede eliminar su propio usuario.');
+      if (u.rol === 'admin' && u.activo && api.adminsActivos().length <= 1) throw new Error('Debe quedar al menos un administrador activo.');
+      if (api.cajaAbierta(u.id)) throw new Error('El usuario tiene una caja abierta. Ciérrela antes de eliminarlo.');
+      api.data.usuarios = api.data.usuarios.filter(function (x) { return x.id !== id; });
+      api.guardar();
+    },
+
+    registrarIngreso: function (id) {
+      var u = api.usuario(id);
+      if (!u) return;
+      u.ultimoIngreso = new Date().toISOString();
+      api.guardar();
+    },
+
+    /** Indica si la cuenta inicial sigue con la contraseña de fábrica. */
+    claveInicialPendiente: function () {
+      var u = api.porUsuario(USUARIO_INICIAL);
+      return !!(u && u.activo && u.debeCambiarClave && Auth.claveCorrecta(u, CLAVE_INICIAL));
+    },
+
+    /* ---------- Configuración ---------- */
+    guardarConfig: function (nuevo) {
+      Auth.exigirAdmin();
+      Object.assign(api.data.config, nuevo);
+      api.guardar();
+    },
+
     /* ---------- Respaldo ---------- */
     exportar: function () {
+      Auth.exigirAdmin();
       return JSON.stringify({
         app: 'pos-micromercado',
         exportado: new Date().toISOString(),
@@ -281,23 +432,57 @@ var DB = (function () {
     },
 
     importar: function (texto) {
+      Auth.exigirAdmin();
       var obj = JSON.parse(texto);
       var datos = obj && obj.datos ? obj.datos : obj;
       if (!datos || typeof datos !== 'object' || !Array.isArray(datos.productos) || !Array.isArray(datos.ventas)) {
         throw new Error('El archivo no tiene el formato de respaldo esperado.');
       }
-      api.data = normalizar(datos);
+      var usuariosActuales = api.data.usuarios;
+      var nuevos = normalizar(datos);
+      // Respaldos antiguos (sin usuarios): se conservan las cuentas actuales
+      if (!Array.isArray(datos.usuarios) || !datos.usuarios.length) nuevos.usuarios = usuariosActuales;
+      asegurarAdmin(nuevos);
+      api.data = nuevos;
       api.data.sembrado = true;
       api.guardar();
     },
 
+    /** Borra productos, ventas, cajas y configuración. Las cuentas de usuario se conservan. */
     reiniciar: function (conEjemplos) {
+      Auth.exigirAdmin();
+      var usuarios = api.data.usuarios;
       api.data = vacio();
+      api.data.usuarios = usuarios;
+      asegurarAdmin(api.data);
       if (conEjemplos) sembrar();
       api.data.sembrado = true;
       api.guardar();
     }
   };
+
+  function validarClave(clave) {
+    if (String(clave || '').length < 4) throw new Error('La contraseña debe tener al menos 4 caracteres.');
+  }
+
+  /**
+   * Garantiza que exista al menos un administrador activo. Si no hay ninguno
+   * (primer uso o datos anteriores a los usuarios) crea la cuenta inicial
+   * admin / admin123, que pide cambiar la contraseña al ingresar.
+   * Devuelve true si modificó los datos.
+   */
+  function asegurarAdmin(d) {
+    if (d.usuarios.some(function (u) { return u.rol === 'admin' && u.activo; })) return false;
+    var sal = Auth.nuevaSal();
+    var existente = d.usuarios.find(function (u) { return u.usuario.toLowerCase() === USUARIO_INICIAL; });
+    var admin = existente || { id: U.uid(), usuario: USUARIO_INICIAL, creado: new Date().toISOString(), ultimoIngreso: null };
+    Object.assign(admin, {
+      nombre: existente ? existente.nombre : 'Administrador', rol: 'admin', activo: true,
+      sal: sal, hash: Auth.hashClave(sal, CLAVE_INICIAL), debeCambiarClave: true
+    });
+    if (!existente) d.usuarios.push(admin);
+    return true;
+  }
 
   function sembrar() {
     PRODUCTOS_EJEMPLO.forEach(function (f) {
@@ -318,6 +503,7 @@ var DB = (function () {
       ventas: Array.isArray(d.ventas) ? d.ventas : [],
       cajas: Array.isArray(d.cajas) ? d.cajas : [],
       ingresos: Array.isArray(d.ingresos) ? d.ingresos : [],
+      usuarios: Array.isArray(d.usuarios) ? d.usuarios : [],
       secuencia: Object.assign(base.secuencia, d.secuencia || {}),
       sembrado: !!d.sembrado
     };
@@ -330,6 +516,15 @@ var DB = (function () {
       p.codigo = String(p.codigo || '');
       p.nombre = String(p.nombre || '');
       p.categoria = String(p.categoria || 'General');
+    });
+    out.usuarios = out.usuarios.filter(function (u) { return u && u.usuario; });
+    out.usuarios.forEach(function (u) {
+      u.id = u.id || U.uid();
+      u.nombre = String(u.nombre || u.usuario);
+      u.usuario = String(u.usuario);
+      u.rol = u.rol === 'admin' ? 'admin' : 'cajero';
+      u.activo = u.activo !== false;
+      u.debeCambiarClave = !!u.debeCambiarClave;
     });
     var maxNum = out.ventas.reduce(function (m, v) { return Math.max(m, Number(v.numero) || 0); }, 0);
     if (out.secuencia.venta < maxNum) out.secuencia.venta = maxNum;

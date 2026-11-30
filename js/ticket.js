@@ -25,6 +25,7 @@ var Ticket = (function () {
       '<div class="t-linea"></div>' +
       '<div>Ticket N°: ' + e(numero(v)) + '</div>' +
       '<div>Fecha: ' + e(U.fmtFecha(v.fecha)) + '</div>' +
+      (v.usuarioNombre ? '<div>Atendido por: ' + e(v.usuarioNombre) + '</div>' : '') +
       (v.anulada ? '<div class="t-centro t-anulada">*** VENTA ANULADA ***</div>' : '') +
       '<div class="t-linea"></div>' +
       '<table class="t-tabla"><tbody>' + filas + '</tbody></table>' +

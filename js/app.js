@@ -1,19 +1,32 @@
-/* Arranque de la aplicación, navegación y atajos de teclado. */
+/* Arranque de la aplicación, inicio de sesión, navegación y atajos de teclado. */
 'use strict';
 
 var App = (function () {
   var VISTAS = {
     venta: POS,
+    misventas: MisVentas,
     productos: Productos,
     ventas: Ventas,
     caja: Caja,
     reportes: Reportes,
+    usuarios: Usuarios,
     config: Config
   };
   var actual = null;
 
+  /** Primera vista permitida para el usuario actual (su pantalla de inicio). */
+  function inicio() {
+    return Auth.vistas()[0] || null;
+  }
+
   function ir(nombre) {
-    if (!VISTAS[nombre]) nombre = 'venta';
+    var u = Auth.usuario();
+    if (!u || u.debeCambiarClave) { mostrarLogin(); return; }
+    if (!VISTAS[nombre]) nombre = inicio();
+    if (!Auth.puedeVer(nombre)) {
+      U.toast('No tiene permiso para entrar a esa sección.', 'error');
+      nombre = inicio();
+    }
     U.cerrarModal(true);
     actual = nombre;
     Object.keys(VISTAS).forEach(function (k) {
@@ -24,40 +37,199 @@ var App = (function () {
       a.classList.toggle('activo', act);
       if (act) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
+    if (location.hash !== '#' + nombre) location.hash = '#' + nombre;
     VISTAS[nombre].mostrar();
   }
 
   function desdeHash() {
-    ir((location.hash || '#venta').slice(1));
+    var nombre = (location.hash || '').slice(1);
+    if (nombre === actual && !U.$('#app').hidden) return;
+    if (!Auth.usuario()) return;
+    ir(nombre);
   }
 
   function actualizarEstado() {
     var c = DB.data.config;
     U.$('#marca-nombre').textContent = c.nombre || 'Micromercado';
+    U.$('#login-negocio').textContent = c.nombre || 'Micromercado';
     document.title = 'Punto de Venta - ' + (c.nombre || 'Micromercado');
-    var caja = DB.cajaAbierta();
+    var u = Auth.usuario();
     var el = U.$('#estado-caja');
-    el.className = 'estado-caja ' + (caja ? 'abierta' : 'cerrada');
-    el.textContent = caja ? 'Caja abierta · ' + U.fmtFecha(caja.apertura).slice(11) : 'Caja cerrada';
+    if (!u) return;
+    U.$('#cab-nombre').textContent = u.nombre;
+    if (u.rol === 'cajero') {
+      var caja = DB.cajaAbierta(u.id);
+      el.className = 'estado-caja ' + (caja ? 'abierta' : 'cerrada');
+      el.textContent = caja ? 'Caja abierta · ' + U.fmtFecha(caja.apertura).slice(11) : 'Caja cerrada';
+    } else {
+      var n = DB.cajasAbiertas().length;
+      el.className = 'estado-caja ' + (n ? 'abierta' : 'cerrada');
+      el.textContent = n ? n + (n === 1 ? ' caja abierta' : ' cajas abiertas') : 'Ninguna caja abierta';
+    }
   }
 
-  function recargarTodo() {
+  /* ---------- Sesión ---------- */
+  function mostrarLogin() {
+    var u = Auth.usuario();
+    actual = null;
+    U.cerrarModal(true);
+    U.$('#app').hidden = true;
+    U.$('#login').hidden = false;
+    document.body.classList.remove('rol-admin', 'rol-cajero');
+    var cambio = !!(u && u.debeCambiarClave);
+    U.$('#login-form').hidden = cambio;
+    U.$('#login-cambio').hidden = !cambio;
+    U.$('#login-ayuda').hidden = !DB.claveInicialPendiente();
+    U.$('#login-error').hidden = true;
+    U.$('#cambio-error').hidden = true;
     actualizarEstado();
-    if (actual) VISTAS[actual].mostrar();
+    if (cambio) {
+      U.$('#cambio-nombre').textContent = u.nombre;
+      U.$('#cambio-nueva').value = '';
+      U.$('#cambio-repetir').value = '';
+      setTimeout(function () { U.$('#cambio-nueva').focus(); }, 0);
+    } else {
+      U.$('#login-clave').value = '';
+      setTimeout(function () { (U.$('#login-usuario').value ? U.$('#login-clave') : U.$('#login-usuario')).focus(); }, 0);
+    }
+  }
+
+  /** Muestra la ventana que corresponde al rol del usuario con sesión iniciada. */
+  function entrar(conservarVista) {
+    var u = Auth.usuario();
+    if (!u || u.debeCambiarClave) { mostrarLogin(); return; }
+    var admin = u.rol === 'admin';
+    document.body.classList.toggle('rol-admin', admin);
+    document.body.classList.toggle('rol-cajero', !admin);
+    U.$('#cab-icono').textContent = admin ? '🛡️' : '🧾';
+    U.$('#cab-titulo').textContent = admin ? 'Panel de Administración' : 'Caja - Ventas';
+    U.$('#marca-sub').textContent = admin ? 'Administración' : 'Punto de venta';
+    U.$('#cab-nombre').textContent = u.nombre;
+    U.$('#cab-rol').textContent = Auth.nombreRol(u.rol);
+    U.$('#atajos').hidden = admin;
+    U.$('.txt-menu-caja').textContent = admin ? 'Cajas' : 'Mi caja';
+    var permitidas = Auth.vistas();
+    U.$$('#menu a').forEach(function (a) {
+      a.hidden = permitidas.indexOf(a.getAttribute('data-vista')) < 0;
+    });
+    U.$('#login').hidden = true;
+    U.$('#app').hidden = false;
+    actualizarEstado();
+    var pedido = conservarVista ? (location.hash || '').slice(1) : '';
+    ir(Auth.puedeVer(pedido) ? pedido : inicio());
+  }
+
+  function cerrarSesion() {
+    if (POS.tieneItems() && !confirm('Hay productos en el carrito. ¿Cerrar sesión de todos modos?')) return;
+    POS.limpiar();
+    var u = Auth.usuario();
+    Auth.cerrarSesion();
+    U.$('#login-usuario').value = '';
+    mostrarLogin();
+    if (u) U.toast('Sesión cerrada. ¡Hasta pronto, ' + u.nombre + '!');
+  }
+
+  function cambiarMiClave() {
+    var u = Auth.usuario();
+    if (!u) return;
+    U.modal({
+      titulo: 'Cambiar mi contraseña',
+      ancho: '420px',
+      html: '<form autocomplete="off">' +
+        '<label>Contraseña actual <input type="password" name="actual" autocomplete="current-password"></label>' +
+        '<label>Nueva contraseña (mínimo 4 caracteres) <input type="password" name="nueva" autocomplete="new-password"></label>' +
+        '<label>Repita la nueva contraseña <input type="password" name="repetir" autocomplete="new-password"></label>' +
+        '<button type="submit" hidden></button></form>',
+      botones: [
+        { texto: 'Cancelar' },
+        {
+          texto: 'Guardar', clase: 'primario', accion: function (caja) {
+            var f = U.$('form', caja);
+            if (f.nueva.value !== f.repetir.value) { U.toast('Las contraseñas nuevas no coinciden.', 'error'); return false; }
+            try {
+              DB.cambiarClave(u.id, f.nueva.value, f.actual.value);
+            } catch (err) { U.toast(err.message, 'error'); return false; }
+            U.toast('Contraseña actualizada.');
+          }
+        }
+      ]
+    });
+  }
+
+  function iniciarLogin() {
+    var mostrarError = function (sel, msg) {
+      var el = U.$(sel);
+      el.textContent = msg;
+      el.hidden = false;
+    };
+    U.$('#login-form').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var usuario = U.$('#login-usuario').value.trim();
+      var clave = U.$('#login-clave').value;
+      if (!usuario || !clave) { mostrarError('#login-error', 'Escriba su usuario y contraseña.'); return; }
+      var r = Auth.iniciarSesion(usuario, clave);
+      if (!r.ok) {
+        mostrarError('#login-error', r.error);
+        U.$('#login-clave').value = '';
+        U.$('#login-clave').focus();
+        return;
+      }
+      U.$('#login-error').hidden = true;
+      U.$('#login-clave').value = '';
+      if (r.usuario.debeCambiarClave) { mostrarLogin(); return; }
+      entrar();
+      U.toast('Bienvenida/o, ' + r.usuario.nombre + '.');
+    });
+
+    U.$('#login-cambio').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var u = Auth.usuario();
+      if (!u) { mostrarLogin(); return; }
+      var nueva = U.$('#cambio-nueva').value;
+      if (nueva !== U.$('#cambio-repetir').value) { mostrarError('#cambio-error', 'Las contraseñas no coinciden.'); return; }
+      try {
+        DB.cambiarClave(u.id, nueva);
+      } catch (err) {
+        mostrarError('#cambio-error', err.message);
+        return;
+      }
+      U.toast('Contraseña actualizada. ¡Bienvenida/o, ' + u.nombre + '!');
+      entrar();
+    });
+    U.$('#cambio-salir').addEventListener('click', function () {
+      Auth.cerrarSesion();
+      mostrarLogin();
+    });
+    U.$('#cab-salir').addEventListener('click', cerrarSesion);
+    U.$('#cab-clave').addEventListener('click', cambiarMiClave);
+  }
+
+  /** Vuelve a dibujar todo (p. ej. tras importar datos). Si la sesión ya no es válida, vuelve al inicio de sesión. */
+  function recargarTodo() {
+    var u = Auth.usuario();
+    if (!u || u.debeCambiarClave) {
+      POS.limpiar();
+      Auth.cerrarSesion();
+      mostrarLogin();
+      return;
+    }
+    entrar(true);
   }
 
   function atajos(ev) {
-    if (ev.key === 'F2') {
+    if (U.$('#app').hidden) return;
+    var cajero = Auth.puedeVer('venta');
+    if (ev.key === 'F2' && cajero) {
       ev.preventDefault();
       if (U.modalAbierto()) U.cerrarModal();
-      if (actual !== 'venta') { location.hash = '#venta'; return; }
+      if (actual !== 'venta') { ir('venta'); return; }
       var b = U.$('#pos-buscar');
       b.focus();
       b.select();
-    } else if (ev.key === 'F9') {
+    } else if (ev.key === 'F9' && cajero) {
       ev.preventDefault();
       if (U.modalAbierto()) return;
-      if (actual !== 'venta') { location.hash = '#venta'; return; }
+      if (actual !== 'venta') { ir('venta'); return; }
       POS.cobrar();
     } else if (ev.key === 'Escape' && U.modalAbierto()) {
       ev.preventDefault();
@@ -72,18 +244,31 @@ var App = (function () {
     Ventas.iniciar();
     Reportes.iniciar();
     Config.iniciar();
+    Usuarios.iniciar();
+    iniciarLogin();
     document.addEventListener('keydown', atajos);
     window.addEventListener('hashchange', desdeHash);
     U.$('#modal-fondo').addEventListener('mousedown', function (ev) {
       if (ev.target.id === 'modal-fondo') U.cerrarModal();
     });
-    // Sincronizar si los datos cambian en otra pestaña
-    window.addEventListener('storage', function () { DB.cargar(); recargarTodo(); });
-    actualizarEstado();
-    desdeHash();
+    // Sincronizar si los datos cambian en otra ventana (p. ej. un usuario desactivado)
+    window.addEventListener('storage', function (ev) {
+      if (ev.key && ev.key.indexOf('pos_micromercado') !== 0) return;
+      DB.cargar();
+      if (U.$('#app').hidden) { actualizarEstado(); return; }
+      var u = Auth.usuario();
+      if (!u || u.debeCambiarClave) { recargarTodo(); return; }
+      actualizarEstado();
+      if (actual) VISTAS[actual].mostrar();
+    });
+    if (Auth.usuario() && !Auth.usuario().debeCambiarClave) entrar(true);
+    else mostrarLogin();
   }
 
-  return { iniciar: iniciar, ir: ir, actualizarEstado: actualizarEstado, recargarTodo: recargarTodo };
+  return {
+    iniciar: iniciar, ir: ir, actualizarEstado: actualizarEstado, recargarTodo: recargarTodo,
+    cerrarSesion: cerrarSesion, vistaActual: function () { return actual; }
+  };
 })();
 
 document.addEventListener('DOMContentLoaded', App.iniciar);

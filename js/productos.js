@@ -148,7 +148,9 @@ var Productos = (function () {
     var p = DB.producto(id);
     if (!p) return;
     if (!confirm('¿Eliminar el producto "' + p.nombre + '"? Las ventas anteriores se conservarán.')) return;
-    DB.eliminarProducto(id);
+    try {
+      DB.eliminarProducto(id);
+    } catch (err) { U.toast(err.message, 'error'); return; }
     U.toast('Producto eliminado.');
     refrescar();
   }

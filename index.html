@@ -7,26 +7,79 @@
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
-  <div class="app">
+  <!-- ============ INICIO DE SESIÓN ============ -->
+  <div class="login" id="login">
+    <div class="login-caja">
+      <div class="login-marca">
+        <span class="marca-icono" aria-hidden="true">🛒</span>
+        <div>
+          <strong id="login-negocio">Micromercado</strong>
+          <small>Punto de venta</small>
+        </div>
+      </div>
+
+      <form id="login-form" autocomplete="off" novalidate>
+        <h1>Iniciar sesión</h1>
+        <label>Usuario <input type="text" name="usuario" id="login-usuario" autocomplete="username" autocapitalize="off" spellcheck="false"></label>
+        <label>Contraseña <input type="password" name="clave" id="login-clave" autocomplete="current-password"></label>
+        <div class="login-error" id="login-error" role="alert" hidden></div>
+        <button type="submit" class="btn primario btn-ancho">Ingresar</button>
+        <p class="nota" id="login-ayuda" hidden>Primer uso: usuario <strong>admin</strong>, contraseña <strong>admin123</strong>.
+          Se le pedirá cambiarla al ingresar.</p>
+      </form>
+
+      <form id="login-cambio" autocomplete="off" novalidate hidden>
+        <h1>Cambie su contraseña</h1>
+        <p class="nota">Hola <strong id="cambio-nombre"></strong>. Por seguridad debe elegir una contraseña nueva
+          (mínimo 4 caracteres) antes de continuar.</p>
+        <label>Nueva contraseña <input type="password" name="nueva" id="cambio-nueva" autocomplete="new-password"></label>
+        <label>Repita la contraseña <input type="password" name="repetir" id="cambio-repetir" autocomplete="new-password"></label>
+        <div class="login-error" id="cambio-error" role="alert" hidden></div>
+        <button type="submit" class="btn primario btn-ancho">Guardar y continuar</button>
+        <button type="button" class="btn btn-ancho" id="cambio-salir">Cancelar y salir</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="app" id="app" hidden>
+    <header class="cabecera">
+      <div class="cab-titulo">
+        <span class="cab-icono" id="cab-icono" aria-hidden="true">🛡️</span>
+        <strong id="cab-titulo">Panel de Administración</strong>
+      </div>
+      <div class="cab-usuario">
+        <span class="cab-avatar" aria-hidden="true">👤</span>
+        <div class="cab-datos">
+          <strong id="cab-nombre"></strong>
+          <small id="cab-rol"></small>
+        </div>
+        <button type="button" class="btn btn-chico" id="cab-clave">Cambiar contraseña</button>
+        <button type="button" class="btn btn-chico btn-salir" id="cab-salir">Cerrar sesión</button>
+      </div>
+    </header>
+
+    <div class="cuerpo">
     <aside class="lateral" id="lateral">
       <div class="marca">
         <span class="marca-icono" aria-hidden="true">🛒</span>
         <div>
           <strong id="marca-nombre">Micromercado</strong>
-          <small>Punto de venta</small>
+          <small id="marca-sub">Punto de venta</small>
         </div>
       </div>
       <nav class="menu" id="menu">
         <a href="#venta" data-vista="venta"><span aria-hidden="true">🧾</span> Venta</a>
+        <a href="#misventas" data-vista="misventas"><span aria-hidden="true">📋</span> Mis ventas</a>
         <a href="#productos" data-vista="productos"><span aria-hidden="true">📦</span> Productos</a>
         <a href="#ventas" data-vista="ventas"><span aria-hidden="true">📋</span> Ventas</a>
-        <a href="#caja" data-vista="caja"><span aria-hidden="true">💵</span> Caja</a>
+        <a href="#caja" data-vista="caja"><span aria-hidden="true">💵</span> <span class="txt-menu-caja">Caja</span></a>
         <a href="#reportes" data-vista="reportes"><span aria-hidden="true">📊</span> Reportes</a>
+        <a href="#usuarios" data-vista="usuarios"><span aria-hidden="true">👥</span> Usuarios</a>
         <a href="#config" data-vista="config"><span aria-hidden="true">⚙️</span> Configuración</a>
       </nav>
       <div class="lateral-pie">
         <div id="estado-caja" class="estado-caja"></div>
-        <div class="atajos">
+        <div class="atajos" id="atajos">
           <kbd>F2</kbd> Buscar &nbsp; <kbd>F9</kbd> Cobrar
         </div>
       </div>
@@ -128,6 +181,7 @@
           <div class="barra-filtros">
             <label>Desde <input type="date" id="ventas-desde"></label>
             <label>Hasta <input type="date" id="ventas-hasta"></label>
+            <select id="ventas-usuario" aria-label="Cajera"></select>
             <select id="ventas-metodo" aria-label="Método de pago">
               <option value="">Todos los métodos</option>
               <option value="efectivo">Efectivo</option>
@@ -140,7 +194,7 @@
             <table class="tabla" id="ventas-tabla">
               <thead>
                 <tr>
-                  <th>N°</th><th>Fecha</th><th>Productos</th><th>Método</th>
+                  <th>N°</th><th>Fecha</th><th>Atendido por</th><th>Productos</th><th>Método</th>
                   <th class="num">Total</th><th>Estado</th><th>Acciones</th>
                 </tr>
               </thead>
@@ -153,7 +207,7 @@
 
       <!-- ============ CAJA ============ -->
       <section class="vista" id="vista-caja" hidden>
-        <div class="cab-vista"><h1>Caja</h1></div>
+        <div class="cab-vista"><h1 id="caja-titulo">Caja</h1></div>
         <div id="caja-contenido"></div>
       </section>
 
@@ -168,6 +222,38 @@
           </div>
         </div>
         <div id="rep-contenido"></div>
+      </section>
+
+      <!-- ============ MIS VENTAS (cajera) ============ -->
+      <section class="vista" id="vista-misventas" hidden>
+        <div class="cab-vista"><h1>Mis ventas de hoy</h1></div>
+        <div id="misventas-contenido"></div>
+      </section>
+
+      <!-- ============ USUARIOS (administrador) ============ -->
+      <section class="vista" id="vista-usuarios" hidden>
+        <div class="cab-vista">
+          <h1>Usuarios</h1>
+          <div class="acciones">
+            <button type="button" class="btn primario" id="usu-nuevo">+ Nuevo usuario</button>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="tabla-scroll">
+            <table class="tabla" id="usu-tabla">
+              <thead>
+                <tr>
+                  <th>Nombre completo</th><th>Usuario</th><th>Rol</th><th>Estado</th>
+                  <th>Último ingreso</th><th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p class="nota">El <strong>Administrador</strong> entra al panel de administración (productos, ventas, cajas,
+            reportes, usuarios y configuración). Las <strong>Cajeras</strong> entran solo al punto de venta: vender,
+            abrir/cerrar su propia caja y ver sus ventas del día.</p>
+        </div>
       </section>
 
       <!-- ============ CONFIGURACIÓN ============ -->
@@ -187,7 +273,7 @@
 
           <div class="panel">
             <h2>Respaldo de datos</h2>
-            <p>Descargue una copia de todos los datos (productos, ventas, cajas y configuración) en un archivo JSON,
+            <p>Descargue una copia de todos los datos (productos, ventas, cajas, usuarios y configuración) en un archivo JSON,
                o restaure una copia guardada anteriormente.</p>
             <div class="acciones-col">
               <button type="button" class="btn primario" id="config-exportar">⬇ Exportar respaldo (JSON)</button>
@@ -195,7 +281,8 @@
               <input type="file" id="config-importar" accept="application/json,.json" hidden>
             </div>
             <h2 class="separado">Zona de peligro</h2>
-            <p>Borra todos los datos guardados en este navegador. Esta acción no se puede deshacer.</p>
+            <p>Borra productos, ventas, cajas y configuración guardados en este navegador. Las cuentas de usuario
+               se conservan. Esta acción no se puede deshacer.</p>
             <div class="acciones-col">
               <button type="button" class="btn peligro" id="config-reiniciar">Reiniciar datos</button>
             </div>
@@ -204,6 +291,7 @@
         </div>
       </section>
     </main>
+    </div>
   </div>
 
   <!-- Modal genérico -->
@@ -218,7 +306,9 @@
   <div id="area-impresion" aria-hidden="true"></div>
 
   <script src="js/utils.js"></script>
+  <script src="js/sha256.js"></script>
   <script src="js/store.js"></script>
+  <script src="js/auth.js"></script>
   <script src="js/ticket.js"></script>
   <script src="js/pos.js"></script>
   <script src="js/productos.js"></script>
@@ -226,6 +316,7 @@
   <script src="js/caja.js"></script>
   <script src="js/reportes.js"></script>
   <script src="js/config.js"></script>
+  <script src="js/usuarios.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

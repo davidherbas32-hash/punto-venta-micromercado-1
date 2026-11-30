@@ -10,7 +10,7 @@ var Config = (function () {
     CAMPOS.forEach(function (k) { f.elements[k].value = c[k] || ''; });
     var d = DB.data;
     U.$('#config-info').textContent = 'Datos guardados: ' + d.productos.length + ' productos, ' +
-      d.ventas.length + ' ventas, ' + d.cajas.length + ' turnos de caja.';
+      d.ventas.length + ' ventas, ' + d.cajas.length + ' turnos de caja, ' + d.usuarios.length + ' usuarios.';
   }
 
   function iniciar() {
@@ -21,15 +21,18 @@ var Config = (function () {
       CAMPOS.forEach(function (k) { nuevo[k] = String(f.elements[k].value || '').trim(); });
       if (!nuevo.nombre) { U.toast('El nombre del negocio es obligatorio.', 'error'); return; }
       if (!nuevo.moneda) { U.toast('El símbolo de moneda es obligatorio.', 'error'); return; }
-      Object.assign(DB.data.config, nuevo);
-      DB.guardar();
+      try {
+        DB.guardarConfig(nuevo);
+      } catch (err) { U.toast(err.message, 'error'); return; }
       App.actualizarEstado();
       U.toast('Configuración guardada.');
     });
 
     U.$('#config-exportar').addEventListener('click', function () {
       var nombre = 'respaldo-pos-' + U.fechaInput() + '.json';
-      U.descargar(nombre, DB.exportar(), 'application/json');
+      var contenido;
+      try { contenido = DB.exportar(); } catch (err) { U.toast(err.message, 'error'); return; }
+      U.descargar(nombre, contenido, 'application/json');
       U.toast('Respaldo descargado: ' + nombre);
     });
 
@@ -39,7 +42,8 @@ var Config = (function () {
       if (!archivo) return;
       var lector = new FileReader();
       lector.onload = function () {
-        if (!confirm('¿Importar el respaldo "' + archivo.name + '"? Se reemplazarán TODOS los datos actuales.')) return;
+        if (!confirm('¿Importar el respaldo "' + archivo.name + '"? Se reemplazarán TODOS los datos actuales ' +
+          '(incluidos los usuarios, si el respaldo los tiene).')) return;
         try {
           DB.importar(String(lector.result));
         } catch (err) {
@@ -57,7 +61,7 @@ var Config = (function () {
       U.modal({
         titulo: 'Reiniciar datos',
         html: '<form autocomplete="off"><p>Se eliminarán <strong>todos</strong> los productos, ventas, cajas y la configuración ' +
-          'guardados en este navegador. Se recomienda exportar un respaldo antes.</p>' +
+          'guardados en este navegador. Las cuentas de usuario se conservan. Se recomienda exportar un respaldo antes.</p>' +
           '<label class="check"><input type="checkbox" name="ejemplos" checked> Cargar productos de ejemplo</label>' +
           '<label>Escriba <strong>BORRAR</strong> para confirmar <input type="text" name="confirmacion" autocomplete="off"></label>' +
           '<button type="submit" hidden></button></form>',
@@ -70,7 +74,9 @@ var Config = (function () {
                 U.toast('Escriba BORRAR para confirmar.', 'error');
                 return false;
               }
-              DB.reiniciar(form.ejemplos.checked);
+              try {
+                DB.reiniciar(form.ejemplos.checked);
+              } catch (err) { U.toast(err.message, 'error'); return false; }
               U.toast('Datos reiniciados.');
               App.recargarTodo();
             }

@@ -18,7 +18,11 @@
   --ok-claro: #dcfce7;
   --radio: 10px;
   --sombra: 0 1px 3px rgba(15, 23, 42, .08), 0 1px 2px rgba(15, 23, 42, .04);
+  --alto-cab: 56px;
+  --cab-fondo: #0f766e;
 }
+body.rol-admin { --cab-fondo: #3730a3; }
+body.rol-cajero { --cab-fondo: #0f766e; }
 
 * { box-sizing: border-box; }
 html, body { height: 100%; }
@@ -39,12 +43,57 @@ kbd {
   border-radius: 4px; font-size: .75rem; background: rgba(255,255,255,.1);
 }
 
+/* ---------- Inicio de sesión ---------- */
+.login {
+  min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 1rem;
+  background: linear-gradient(135deg, #0f172a 0%, #134e4a 100%);
+}
+.login-caja {
+  background: #fff; border-radius: 14px; box-shadow: 0 20px 50px rgba(0,0,0,.3);
+  width: 100%; max-width: 380px; padding: 1.6rem;
+}
+.login-marca { display: flex; gap: .6rem; align-items: center; margin-bottom: 1.2rem; }
+.login-marca strong { display: block; font-size: 1.1rem; }
+.login-marca small { color: var(--suave); }
+.login-caja form { display: flex; flex-direction: column; gap: .8rem; }
+.login-caja h1 { font-size: 1.3rem; }
+.login-caja input { font-size: 1.05rem; padding: .65rem .75rem; }
+.login-caja .nota { margin: 0; }
+.login-error {
+  padding: .6rem .75rem; border-radius: 8px; background: var(--peligro-claro); color: #991b1b;
+  font-weight: 600; font-size: .9rem;
+}
+.btn-ancho { width: 100%; padding: .7rem 1rem; font-size: 1rem; }
+input[type=password] {
+  padding: .5rem .65rem; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; min-width: 0;
+}
+
+/* ---------- Cabecera (distinta para administración y caja) ---------- */
+.cabecera {
+  height: var(--alto-cab); flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
+  gap: 1rem; padding: 0 1rem; background: var(--cab-fondo); color: #fff;
+}
+.cab-titulo { display: flex; align-items: center; gap: .5rem; font-size: 1.15rem; white-space: nowrap; }
+.cab-icono { font-size: 1.4rem; }
+.cab-usuario { display: flex; align-items: center; gap: .6rem; min-width: 0; }
+.cab-avatar { font-size: 1.3rem; }
+.cab-datos { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
+.cab-datos strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cab-datos small { opacity: .85; }
+.cabecera .btn { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.35); color: #fff; }
+.cabecera .btn:hover { background: rgba(255,255,255,.25); }
+.cabecera .btn-salir { background: #fff; color: var(--cab-fondo); font-weight: 600; }
+.cabecera .btn-salir:hover { background: #f1f5f9; }
+
 /* ---------- Estructura ---------- */
-.app { display: flex; min-height: 100vh; }
+.app { display: flex; flex-direction: column; height: 100vh; }
+.cuerpo { display: flex; flex: 1; min-height: 0; }
 .lateral {
   width: 220px; flex-shrink: 0; background: #0f172a; color: #e2e8f0;
-  display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh;
+  display: flex; flex-direction: column; overflow-y: auto;
 }
+body.rol-admin .lateral { background: #1e1b4b; }
+body.rol-admin .menu a.activo { background: #4f46e5; }
 .marca { display: flex; gap: .6rem; align-items: center; padding: 1.1rem 1rem; border-bottom: 1px solid #1e293b; }
 .marca-icono { font-size: 1.8rem; }
 .marca strong { display: block; font-size: 1rem; line-height: 1.2; word-break: break-word; }
@@ -62,7 +111,7 @@ kbd {
 .estado-caja.cerrada { background: rgba(217,119,6,.2); color: #fcd34d; }
 .atajos { color: #94a3b8; }
 
-.contenido { flex: 1; min-width: 0; padding: 1.2rem; }
+.contenido { flex: 1; min-width: 0; padding: 1.2rem; overflow-y: auto; }
 .cab-vista {
   display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
   gap: .8rem; margin-bottom: 1rem;
@@ -107,9 +156,13 @@ label.check { flex-direction: row; align-items: center; gap: .4rem; color: var(-
 .chip:hover { border-color: var(--primario); }
 .chip.activo { background: var(--primario); color: #fff; border-color: var(--primario); }
 
-.badge { display: inline-block; padding: .1rem .5rem; border-radius: 999px; font-size: .8rem; font-weight: 600; }
+.badge { display: inline-block; padding: .1rem .5rem; border-radius: 999px; font-size: .8rem; font-weight: 600; background: #e2e8f0; color: #334155; }
 .badge.ok { background: var(--ok-claro); color: #166534; }
 .badge.peligro { background: var(--peligro-claro); color: #991b1b; }
+.badge.rol-admin { background: #e0e7ff; color: #3730a3; }
+.badge.rol-cajero { background: var(--primario-claro); color: var(--primario-osc); }
+.fila-inactiva td { color: #94a3b8; }
+.aviso a { color: inherit; font-weight: 700; }
 .txt-ok { color: var(--ok); font-weight: 600; }
 .txt-peligro { color: var(--peligro); font-weight: 600; }
 .txt-aviso { color: var(--aviso); font-weight: 600; }
@@ -121,7 +174,7 @@ label.check { flex-direction: row; align-items: center; gap: .4rem; color: var(-
 }
 
 /* ---------- POS ---------- */
-.pos { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 1rem; height: calc(100vh - 2.4rem); }
+.pos { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 1rem; height: calc(100vh - var(--alto-cab) - 2.4rem); }
 .pos .panel { margin: 0; display: flex; flex-direction: column; min-height: 0; }
 .buscador { margin-bottom: .7rem; }
 .filtros-cat { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .7rem; }
@@ -280,7 +333,11 @@ tr.destacada td { font-weight: 700; }
   .pos { grid-template-columns: minmax(0, 1fr) 360px; }
 }
 @media (max-width: 900px) {
-  .app { flex-direction: column; }
+  .app { height: auto; min-height: 100vh; }
+  .cuerpo { flex-direction: column; }
+  .contenido { overflow: visible; }
+  .cab-titulo strong { font-size: 1rem; }
+  #cab-clave { display: none; }
   .lateral { width: 100%; height: auto; position: sticky; top: 0; z-index: 20; flex-direction: row; align-items: center; }
   .marca { border: none; padding: .5rem .8rem; }
   .marca div, .lateral-pie .atajos { display: none; }
@@ -293,6 +350,8 @@ tr.destacada td { font-weight: 700; }
   .carrito { max-height: 40vh; }
 }
 @media (max-width: 600px) {
+  .cabecera { height: auto; padding: .5rem .7rem; flex-wrap: wrap; }
+  .cab-datos small, .cab-avatar { display: none; }
   .marca div, .lateral-pie { display: none; }
   .menu a span { display: none; }
   .contenido { padding: .7rem; }
@@ -304,7 +363,7 @@ tr.destacada td { font-weight: 700; }
   @page { size: 80mm auto; margin: 0; }
   html, body { background: #fff !important; height: auto; }
   body * { visibility: hidden; }
-  .app, .modal-fondo, .toasts { display: none !important; }
+  .app, .login, .modal-fondo, .toasts { display: none !important; }
   #area-impresion, #area-impresion * { visibility: visible; }
   #area-impresion { display: block !important; position: absolute; left: 0; top: 0; width: 80mm; padding: 3mm 4mm; }
   #area-impresion .ticket { width: 100%; font-size: 11px; }

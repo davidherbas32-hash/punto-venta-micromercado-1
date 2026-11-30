@@ -40,6 +40,20 @@ var Reportes = (function () {
       .sort(function (a, b) { return b.cantidad - a.cantidad || b.importe - a.importe; }).slice(0, 10);
     var maxCant = top.length ? top[0].cantidad : 1;
 
+    // Ventas por cajera
+    var porUsuario = {};
+    ventas.forEach(function (v) {
+      var k = v.usuarioId || '-';
+      if (!porUsuario[k]) {
+        var usr = v.usuarioId ? DB.usuario(v.usuarioId) : null;
+        porUsuario[k] = { nombre: usr ? usr.nombre : (v.usuarioNombre || 'Sin usuario (ventas anteriores)'), cantidad: 0, total: 0 };
+      }
+      porUsuario[k].cantidad++;
+      porUsuario[k].total = U.sum([porUsuario[k].total, v.total]);
+    });
+    var cajeras = Object.keys(porUsuario).map(function (k) { return porUsuario[k]; })
+      .sort(function (a, b) { return b.total - a.total; });
+
     var bajos = DB.stockBajo();
     var periodo = desde === hasta && desde === U.fechaInput() ? 'Hoy' :
       (desde ? U.fmtFecha(desde + 'T00:00:00').slice(0, 10) : '…') + ' – ' + (hasta ? U.fmtFecha(hasta + 'T00:00:00').slice(0, 10) : '…');
@@ -60,6 +74,13 @@ var Reportes = (function () {
       '<tr><td>💳 Tarjeta</td><td class="num">' + e(U.fmt(metodos.tarjeta)) + '</td></tr>' +
       '</tbody></table>' +
       '<p class="nota">La ganancia estimada usa el precio de compra registrado al momento de cada venta.</p></div>' +
+      '<div class="panel"><h2>Ventas por cajera</h2>' +
+      (cajeras.length ? '<table class="tabla compacta" id="rep-cajeras"><thead><tr><th>Cajera</th><th class="num">N° ventas</th><th class="num">Total</th></tr></thead><tbody>' +
+        cajeras.map(function (c) {
+          return '<tr><td>' + e(c.nombre) + '</td><td class="num">' + e(c.cantidad) + '</td><td class="num">' + e(U.fmt(c.total)) + '</td></tr>';
+        }).join('') + '</tbody></table>'
+        : '<p class="vacio">Sin ventas en el período.</p>') +
+      '</div>' +
       '<div class="panel"><h2>Productos más vendidos</h2>' +
       (top.length ? '<table class="tabla compacta" id="rep-top"><thead><tr><th>Producto</th><th class="num">Cant.</th><th class="num">Importe</th></tr></thead><tbody>' +
         top.map(function (t) {

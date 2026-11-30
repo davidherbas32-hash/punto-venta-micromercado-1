@@ -163,8 +163,10 @@ var POS = (function () {
     U.$('#pos-cobrar').disabled = !carrito.length;
     U.$('#pos-cobrar').textContent = carrito.length ? 'Cobrar ' + U.fmt(t.total) + ' (F9)' : 'Cobrar (F9)';
     var aviso = U.$('#pos-aviso-caja');
-    aviso.hidden = !!DB.cajaAbierta();
-    aviso.textContent = 'No hay caja abierta. Las ventas no se asociarán a ningún turno de caja.';
+    var cajaAbierta = !!DB.cajaAbierta();
+    aviso.hidden = cajaAbierta;
+    aviso.innerHTML = 'Su caja está cerrada. Debe abrirla antes de vender. <a href="#caja">Abrir caja</a>';
+    if (!cajaAbierta) U.$('#pos-cobrar').disabled = true;
   }
 
   function renderBilletes() {
@@ -178,6 +180,10 @@ var POS = (function () {
   /* ---------- Cobro ---------- */
   function cobrar() {
     if (U.modalAbierto()) return;
+    if (!DB.cajaAbierta()) {
+      U.toast('Debe abrir su caja antes de vender.', 'error');
+      return;
+    }
     if (!carrito.length) {
       U.toast('Agregue productos al carrito antes de cobrar.', 'error');
       U.$('#pos-buscar').focus();
@@ -344,5 +350,19 @@ var POS = (function () {
     setTimeout(function () { U.$('#pos-buscar').focus(); }, 0);
   }
 
-  return { iniciar: iniciar, mostrar: mostrar, cobrar: cobrar, refrescar: refrescar };
+  /** Vacía el carrito sin preguntar (al cerrar sesión). */
+  function limpiar() {
+    carrito = [];
+    U.$('#pos-descuento').value = '';
+    U.$('#pos-recibido').value = '';
+    U.$('#pos-buscar').value = '';
+    metodo = 'efectivo';
+  }
+
+  function tieneItems() { return carrito.length > 0; }
+
+  return {
+    iniciar: iniciar, mostrar: mostrar, cobrar: cobrar, refrescar: refrescar,
+    limpiar: limpiar, tieneItems: tieneItems
+  };
 })();
