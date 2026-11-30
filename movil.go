@@ -209,6 +209,13 @@ func (p *puenteMovil) activar(nuevo bool) ([]string, string, error) {
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
+			if ruta == "/movil.html" {
+				if html, err := fs.ReadFile(p.estatico, "movil.html"); err == nil {
+					w.Header().Set("Content-Type", "text/html; charset=utf-8")
+					w.Write(conVersion(html, ""))
+					return
+				}
+			}
 			estaticos.ServeHTTP(w, r)
 		})
 		p.srv = &http.Server{

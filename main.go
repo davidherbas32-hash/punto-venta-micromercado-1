@@ -34,6 +34,16 @@ const url = "http://" + direccion + "/"
 
 var ultimoLatido atomic.Int64
 
+// version se fija al compilar: -ldflags "-X main.version=2026.11.30-2100"
+var version = "desarrollo"
+
+// conVersion agrega una etiqueta pequeña con la versión en la esquina de la página,
+// para saber de un vistazo qué versión está corriendo (en la computadora y en el teléfono).
+func conVersion(html []byte, extra string) []byte {
+	etiqueta := `<div id="pv-version" style="position:fixed;right:6px;bottom:3px;font:11px Arial,sans-serif;color:#777;opacity:.85;z-index:99999;pointer-events:none">Versión ` + version + `</div>`
+	return bytes.Replace(html, []byte("</body>"), []byte(extra+etiqueta+"</body>"), 1)
+}
+
 const scriptLatido = `<script>(function(){function l(){fetch('/__latido',{cache:'no-store'}).catch(function(){})}l();setInterval(l,3000)})();</script>`
 
 func main() {
@@ -59,7 +69,7 @@ func main() {
 	sub, _ := fs.Sub(archivos, ".")
 	estaticos := http.FileServer(http.FS(sub))
 	indice, _ := archivos.ReadFile("index.html")
-	indice = bytes.Replace(indice, []byte("</body>"), []byte(scriptLatido+"</body>"), 1)
+	indice = conVersion(indice, scriptLatido)
 
 	alm, err := abrirAlmacen(carpeta)
 	if err != nil {
@@ -84,6 +94,8 @@ func main() {
 			w.Write(indice)
 			return
 		}
+		// Sin caché: al cambiar el .exe, la ventana usa siempre los archivos nuevos.
+		w.Header().Set("Cache-Control", "no-store")
 		estaticos.ServeHTTP(w, r)
 	})
 	go func() {
