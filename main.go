@@ -15,6 +15,7 @@ package main
 import (
 	"bytes"
 	"embed"
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -22,6 +23,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -44,7 +47,11 @@ func conVersion(html []byte, extra string) []byte {
 	return bytes.Replace(html, []byte("</body>"), []byte(extra+etiqueta+"</body>"), 1)
 }
 
-const scriptLatido = `<script>(function(){function l(){fetch('/__latido',{cache:'no-store'}).catch(function(){})}l();setInterval(l,3000)})();</script>`
+// scriptLatido avisa que la ventana sigue abierta y, si el programa se actualizó
+// mientras la ventana estaba abierta, la recarga para usar la versión nueva.
+func scriptLatido() string {
+	return `<script>(function(){var v=` + strconv.Quote(version) + `;function l(){fetch('/__latido',{cache:'no-store'}).then(function(r){var n=r.headers.get('X-Version');if(n&&n!==v)location.reload();}).catch(function(){})}l();setInterval(l,3000)})();</script>`
+}
 
 func main() {
 	carpeta := filepath.Join(os.Getenv("LOCALAPPDATA"), "PuntoVentaMicromercado")
@@ -54,22 +61,38 @@ func main() {
 	}
 	log.Println("Iniciando punto de venta")
 
+	log.Println("Versión", version)
 	ln, err := net.Listen("tcp", direccion)
 	if err != nil {
-		// Probablemente ya está abierto: comprobar y abrir otra ventana.
-		if r, e := http.Get(url + "__latido"); e == nil && r.StatusCode == 204 {
-			log.Println("Ya estaba en ejecución; abriendo otra ventana")
-			abrirVentana(carpeta)
+		// Ya hay un Punto de Venta abierto. Si es esta misma versión, solo se abre otra
+		// ventana. Si es OTRA versión (p. ej. se reemplazó el .exe con el programa viejo
+		// todavía abierto), se cierra la vieja y se usa esta; si no, la ventana seguiría
+		// mostrando la versión anterior.
+		if r, e := http.Get(url + "__version"); e == nil {
+			b, _ := io.ReadAll(io.LimitReader(r.Body, 100))
+			r.Body.Close()
+			if r.StatusCode == 200 && strings.TrimSpace(string(b)) == version {
+				log.Println("Ya estaba en ejecución; abriendo otra ventana")
+				abrirVentana(carpeta)
+				return
+			}
+		}
+		log.Println("Hay otra versión abierta; se cierra para usar esta")
+		cerrarOtraInstancia()
+		for i := 0; i < 50 && err != nil; i++ {
+			time.Sleep(200 * time.Millisecond)
+			ln, err = net.Listen("tcp", direccion)
+		}
+		if err != nil {
+			mensaje("No se pudo iniciar el Punto de Venta: el puerto 8765 está ocupado por otro programa.\n\nCierre el Punto de Venta anterior (o reinicie la computadora) y vuelva a abrirlo.\n\n" + err.Error())
 			return
 		}
-		mensaje("No se pudo iniciar el Punto de Venta: el puerto 8765 está ocupado por otro programa.\n\n" + err.Error())
-		return
 	}
 
 	sub, _ := fs.Sub(archivos, ".")
 	estaticos := http.FileServer(http.FS(sub))
 	indice, _ := archivos.ReadFile("index.html")
-	indice = conVersion(indice, scriptLatido)
+	indice = conVersion(indice, scriptLatido())
 
 	alm, err := abrirAlmacen(carpeta)
 	if err != nil {
@@ -83,8 +106,13 @@ func main() {
 	puente := nuevoPuente(carpeta, sub, alm)
 	puente.registrar(mux)
 	defer puente.desactivar()
+	mux.HandleFunc("/__version", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		io.WriteString(w, version)
+	})
 	mux.HandleFunc("/__latido", func(w http.ResponseWriter, r *http.Request) {
 		ultimoLatido.Store(time.Now().Unix())
+		w.Header().Set("X-Version", version)
 		w.WriteHeader(204)
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
