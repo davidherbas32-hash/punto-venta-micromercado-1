@@ -154,7 +154,14 @@ var U = (function () {
     }
     if (op.alAbrir) op.alAbrir(caja);
     var primero = $('[autofocus]', caja) || $('.modal-cuerpo input, .modal-cuerpo select, .modal-cuerpo textarea', caja);
-    if (primero) setTimeout(function () { primero.focus(); if (primero.select) primero.select(); }, 30);
+    // Enfocar el primer campo, salvo que el usuario (o un lector de códigos) ya esté escribiendo en el modal
+    if (primero) {
+      setTimeout(function () {
+        if (caja.contains(document.activeElement) && document.activeElement !== caja) return;
+        primero.focus();
+        if (primero.select) primero.select();
+      }, 30);
+    }
     return caja;
   }
 
