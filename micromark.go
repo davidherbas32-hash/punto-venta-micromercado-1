@@ -9,6 +9,7 @@ package main
 //
 // Rutas locales (127.0.0.1:8765, cabecera X-PuntoVenta: 1):
 //   GET  /__micromark/buscar -> {"bases":[{ruta, modificado, tamano, conteos:{tabla:n}}]}
+//        Reconoce cualquier archivo .db que tenga las tablas de MICROMARK (no solo micromarkt.db).
 //        Busca en %APPDATA% y %LOCALAPPDATA% (MicromarkProV2, DistribuidoraSanMiguelArcangel
 //        y cualquier carpeta que tenga micromarkt.db), en las rutas guardadas en
 //        micromark_database_path.txt, junto a este programa, Escritorio, Documentos y Descargas.
@@ -89,7 +90,7 @@ func carpetasMicromark() []string {
 	for _, d := range append([]string{}, dirs...) {
 		if b, err := os.ReadFile(filepath.Join(d, "micromark_database_path.txt")); err == nil {
 			ruta := strings.TrimSpace(string(b))
-			if strings.HasSuffix(strings.ToLower(ruta), ".db") {
+			if strings.EqualFold(filepath.Ext(ruta), ".db") {
 				ruta = filepath.Dir(ruta)
 			}
 			agregar(ruta)
@@ -124,22 +125,27 @@ func buscarMicromark() []baseMicromark {
 	vistos := map[string]bool{}
 	var res []baseMicromark
 	for _, d := range carpetasMicromark() {
-		ruta := filepath.Join(d, nombreBaseMicromark)
-		clave := strings.ToLower(filepath.Clean(ruta))
-		if vistos[clave] {
-			continue
+		// micromarkt.db y cualquier otro .db de la carpeta que tenga las tablas de MICROMARK
+		rutas, _ := filepath.Glob(filepath.Join(d, "*.db"))
+		if len(rutas) > 30 {
+			rutas = rutas[:30]
 		}
-		vistos[clave] = true
-		info, err := os.Stat(ruta)
-		if err != nil || info.IsDir() {
-			continue
+		for _, ruta := range rutas {
+			clave := strings.ToLower(filepath.Clean(ruta))
+			if vistos[clave] {
+				continue
+			}
+			vistos[clave] = true
+			info, err := os.Stat(ruta)
+			if err != nil || info.IsDir() || info.Size() < 1024 {
+				continue
+			}
+			conteos, err := contarMicromark(ruta)
+			if err != nil {
+				continue // no es una base de MICROMARK
+			}
+			res = append(res, baseMicromark{Ruta: ruta, Modificado: info.ModTime(), Tamano: info.Size(), Conteos: conteos})
 		}
-		conteos, err := contarMicromark(ruta)
-		if err != nil {
-			log.Println("MICROMARK: ", ruta, err)
-			continue
-		}
-		res = append(res, baseMicromark{Ruta: ruta, Modificado: info.ModTime(), Tamano: info.Size(), Conteos: conteos})
 	}
 	// Primero la que tiene más ventas (la que se usa de verdad)
 	sort.Slice(res, func(i, j int) bool {
@@ -279,7 +285,7 @@ func registrarMicromark(mux *http.ServeMux, carpeta string) {
 			return
 		}
 		var d struct{ Ruta string }
-		if !leerJSON(r, &d) || !strings.EqualFold(filepath.Base(d.Ruta), nombreBaseMicromark) {
+		if !leerJSON(r, &d) || !strings.EqualFold(filepath.Ext(d.Ruta), ".db") {
 			http.Error(w, "ruta no válida", http.StatusBadRequest)
 			return
 		}
