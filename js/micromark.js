@@ -562,12 +562,14 @@ var Micromark = (function () {
     });
     if (malas) avisos.push(malas + ' fecha(s) con un formato no reconocido: se usó la fecha de registro (el texto original queda en el archivo).');
 
-    /* Configuración: se conserva; si el nombre de la tienda sigue el de fábrica se pone el de la distribuidora */
+    /* Configuración: se conserva. Si el nombre sigue el de fábrica y la base es la de la distribuidora
+       (MICROMARK la guarda en la carpeta DistribuidoraSanMiguelArcangel), se propone ese nombre.
+       En la vista previa el nombre del negocio se puede escribir antes de importar. */
     var config = JSON.parse(JSON.stringify(cfgActual));
     delete config.micromarkOmitido;
     var rutaTxt = (txt(origen.ruta) + ' ' + txt(origen.nombre)).toLowerCase().replace(/[\s_\-]/g, '');
     var nombreCambiado = false;
-    if (!txt(config.nombre) || txt(config.nombre) === NOMBRE_POR_DEFECTO) {
+    if ((!txt(config.nombre) || txt(config.nombre) === NOMBRE_POR_DEFECTO) && rutaTxt.indexOf(CARPETA_TIENDA) >= 0) {
       config.nombre = NOMBRE_TIENDA;
       nombreCambiado = true;
     }
@@ -934,6 +936,8 @@ var Micromark = (function () {
         (modo === 'config' && DB.tieneDatosNegocio()
           ? '<p class="login-error mm-reemplazo">Los datos actuales de este programa (' + DB.data.productos.length + ' productos, ' + DB.data.ventas.length +
             ' ventas…) se REEMPLAZARÁN por los de MICROMARK. Antes se descargará automáticamente un respaldo (JSON).</p>' : '') +
+        '<p><label class="mm-nombre">Nombre del negocio (sale en la ventana y en los tickets) ' +
+          '<input type="text" id="mm-nombre-negocio" maxlength="60" value="' + U.esc(st.conv.datos.config.nombre || '') + '"></label></p>' +
         '<div class="mm-acciones"><button type="button" class="btn primario btn-grande" data-mm="importar" id="mm-importar">IMPORTAR</button>' +
         '<button type="button" class="btn" data-mm="cancelar">Cancelar</button></div></div>';
       var t = U.$('#mm-importar', cont);
@@ -994,6 +998,12 @@ var Micromark = (function () {
         })
       .then(function () {
         progreso('Importando… no cierre el programa.');
+        var nombreNegocio = st.nombreNegocio || ''; // leído al pulsar IMPORTAR (la pantalla ya cambió)
+        if (nombreNegocio && nombreNegocio !== conv.datos.config.nombre) {
+          conv.datos.config.nombre = nombreNegocio;
+          conv.resumen.nombreTienda = nombreNegocio;
+          conv.resumen.nombreCambiado = true;
+        }
         DB.reemplazarConImportacion(conv.datos, claveAdmin);
         progreso('Guardando en la base de datos del programa…');
         return Persistencia.esperarGuardado(120000).then(function () { return true; }, function () { return false; });
@@ -1049,6 +1059,8 @@ var Micromark = (function () {
         if (modo === 'inicio') U.$('.login-caja').classList.remove('mm-ancha');
         mostrarBases();
       } else if (acc === 'importar') {
+        var campo = U.$('#mm-nombre-negocio', cont);
+        st.nombreNegocio = campo ? campo.value.trim().slice(0, 60) : '';
         if (modo === 'config') confirmarConfig(); else aplicar('', false);
       } else if (acc === 'informe') {
         if (st.conv) descargarInforme(st.conv.resumen);

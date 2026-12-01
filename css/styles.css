@@ -552,6 +552,8 @@ fieldset.presentacion .nota { grid-column: 1 / -1; margin: 0; }
 .login-caja.mm-ancha { max-width: 820px; max-height: calc(100vh - 2rem); overflow-y: auto; }
 .mm-inicio { margin-bottom: 1rem; }
 .mm-tarjeta { border: 1px solid var(--borde); border-radius: var(--radio); padding: 1rem; background: #f8fafc; }
+.mm-nombre { display: flex; flex-direction: column; gap: .3rem; font-weight: 600; }
+.mm-nombre input { max-width: 420px; font-size: 1.05rem; padding: .5rem .6rem; }
 .mm-encontrada { border-color: var(--primario); background: #f0fdfa; }
 .mm-tarjeta h2 { font-size: 1.15rem; margin: 0 0 .4rem; }
 .mm-tarjeta h3 { font-size: 1rem; margin: 1rem 0 .4rem; }
