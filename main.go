@@ -105,6 +105,7 @@ func main() {
 	mux.Handle("/__datos", alm)
 	puente := nuevoPuente(carpeta, sub, alm)
 	puente.registrar(mux)
+	registrarMicromark(mux, carpeta)
 	defer puente.desactivar()
 	mux.HandleFunc("/__version", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
