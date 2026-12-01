@@ -20,6 +20,7 @@ var POS = (function () {
   function filtrados() {
     var q = U.$('#pos-buscar').value.trim().toLowerCase();
     return DB.data.productos.filter(function (p) {
+      if (p.inactivo) return false; // Dados de baja (p. ej. importados de MICROMARK): no se venden
       if (categoria === SIN_CODIGO) { if (!sinCodigoDeBarras(p)) return false; } else if (categoria && p.categoria !== categoria) return false;
       if (!q) return true;
       return p.nombre.toLowerCase().indexOf(q) >= 0 ||
@@ -30,7 +31,7 @@ var POS = (function () {
 
   function renderCategorias() {
     var cats = DB.categorias();
-    var sinCodigo = DB.data.productos.some(sinCodigoDeBarras);
+    var sinCodigo = DB.productosActivos().some(sinCodigoDeBarras);
     if (categoria && cats.indexOf(categoria) < 0 && !(categoria === SIN_CODIGO && sinCodigo)) categoria = '';
     U.$('#pos-categorias').innerHTML =
       '<button type="button" class="chip' + (categoria === '' ? ' activo' : '') + '" data-cat="">Todas</button>' +

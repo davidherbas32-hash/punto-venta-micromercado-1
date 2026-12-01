@@ -6,7 +6,14 @@ var Ticket = (function () {
 
   function nombreMetodo(m) { return NOMBRES_METODO[m] || m; }
 
-  function numero(v) { return String(v.numero).padStart(6, '0'); }
+  /** Número de factura para mostrar; las ventas importadas de MICROMARK conservan su número original (p. ej. F-000123). */
+  function numero(v) { return v.numeroTexto ? String(v.numeroTexto) : String(v.numero).padStart(6, '0'); }
+
+  /** Método de pago de una venta; en las importadas se agrega el original si era otro (p. ej. "QR (Transferencia)"). */
+  function metodoVenta(v) {
+    var n = nombreMetodo(v.metodo);
+    return v.metodoOriginal && String(v.metodoOriginal).toLowerCase() !== String(n).toLowerCase() ? n + ' (' + v.metodoOriginal + ')' : n;
+  }
 
   /** Cantidad de una línea vendida con su unidad: "1.250 kg", "3 L" o "2". */
   function cantidadLinea(l) {
@@ -46,7 +53,7 @@ var Ticket = (function () {
       '<tr><td>Subtotal</td><td class="t-der">' + e(U.fmt(v.subtotal)) + '</td></tr>' +
       (v.descuento > 0 ? '<tr><td>Descuento</td><td class="t-der">-' + e(U.fmt(v.descuento)) + '</td></tr>' : '') +
       '<tr class="t-total"><td>TOTAL</td><td class="t-der">' + e(U.fmt(v.total)) + '</td></tr>' +
-      '<tr><td>Pago: ' + e(nombreMetodo(v.metodo)) + '</td><td></td></tr>' +
+      '<tr><td>Pago: ' + e(metodoVenta(v)) + '</td><td></td></tr>' +
       (v.metodo === 'efectivo'
         ? '<tr><td>Recibido</td><td class="t-der">' + e(U.fmt(v.recibido)) + '</td></tr>' +
           '<tr><td>Cambio</td><td class="t-der">' + e(U.fmt(v.cambio)) + '</td></tr>'
@@ -91,5 +98,5 @@ var Ticket = (function () {
     });
   }
 
-  return { cantidadLinea: cantidadLinea, nombreLinea: nombreLinea, html: html, imprimir: imprimir, imprimirHtml: imprimirHtml, mostrar: mostrar, nombreMetodo: nombreMetodo, numero: numero };
+  return { cantidadLinea: cantidadLinea, nombreLinea: nombreLinea, html: html, imprimir: imprimir, imprimirHtml: imprimirHtml, mostrar: mostrar, nombreMetodo: nombreMetodo, metodoVenta: metodoVenta, numero: numero };
 })();

@@ -210,6 +210,7 @@ var Ingresos = (function () {
     var t = sinAcentos(q.trim());
     if (!t) return [];
     return DB.data.productos.filter(function (p) {
+      if (p.inactivo) return false;
       return sinAcentos(p.nombre).indexOf(t) >= 0 || (p.codigo && p.codigo.toLowerCase().indexOf(t) >= 0);
     }).sort(function (a, b) {
       var pa = a.codigo.toLowerCase() === t ? 0 : sinAcentos(a.nombre).indexOf(t) === 0 ? 1 : 2;
@@ -549,7 +550,7 @@ var Ingresos = (function () {
   }
 
   function nuevo() {
-    var prods = DB.data.productos.slice().sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); });
+    var prods = DB.productosActivos().sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); });
     if (!prods.length) { U.toast('Primero registre productos.', 'error'); return; }
     U.modal({
       titulo: 'Registrar ingreso de mercadería',
@@ -788,7 +789,8 @@ var Auditoria = (function () {
           var t = x.totales || DB.cruceAuditoria(x).totales;
           var fin = x.estado === 'finalizada';
           return '<tr data-id="' + e(x.id) + '"><td>' + e(periodoTxt(x)) + '</td>' +
-            '<td>' + (fin ? '<span class="badge ok">Finalizado</span>' : '<span class="badge">Cancelado</span>') + '</td>' +
+            '<td>' + (fin ? '<span class="badge ok">Finalizado</span>' : '<span class="badge">Cancelado</span>') +
+            (x.importado ? ' <span class="badge" title="' + e(x.nota || '') + '">MICROMARK</span>' : '') + '</td>' +
             '<td>' + e(x.finalizadaPorNombre || x.usuarioNombre) + '</td>' +
             '<td class="num">' + e(t.contados) + '</td><td class="num">' + e(fin ? x.ajustes || 0 : '—') + '</td>' +
             '<td class="num txt-peligro">' + e(U.fmt(t.valorFaltante)) + '</td>' +

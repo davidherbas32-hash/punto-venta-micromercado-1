@@ -15,6 +15,7 @@ var Config = (function () {
       (Persistencia.activo() ? ' Copia automática en archivo: activa (base de datos SQLite del programa).' : '');
     renderLector();
     U.$('#config-manual').checked = DB.permiteManual();
+    if (window.Micromark) Micromark.renderConfig();
   }
 
   /* ---------- Lector de códigos (QR / barras) ---------- */

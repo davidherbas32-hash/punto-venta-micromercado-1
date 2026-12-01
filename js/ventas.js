@@ -101,7 +101,8 @@ var Ventas = (function () {
       '<div>Subtotal: <strong>' + e(U.fmt(v.subtotal)) + '</strong></div>' +
       (v.descuento > 0 ? '<div>Descuento: <strong>-' + e(U.fmt(v.descuento)) + '</strong></div>' : '') +
       '<div class="grande">Total: <strong>' + e(U.fmt(v.total)) + '</strong></div>' +
-      '<div>Método de pago: ' + e(Ticket.nombreMetodo(v.metodo)) + '</div>' +
+      '<div>Método de pago: ' + e(Ticket.metodoVenta(v)) + '</div>' +
+      (v.importado ? '<div class="nota">Venta importada de MICROMARK PRO.</div>' : '') +
       (v.metodo === 'efectivo' ? '<div>Recibido: ' + e(U.fmt(v.recibido)) + ' · Cambio: ' + e(U.fmt(v.cambio)) + '</div>' : '') +
       '</div></div>';
     var botones = [

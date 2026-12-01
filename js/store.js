@@ -105,13 +105,33 @@ var DB = (function () {
     TIPOS_REGISTRO: TIPOS_REGISTRO,
     MAX_INTENTOS: MAX_INTENTOS,
 
+    /**
+     * Carga los datos. Normalmente vienen de localStorage; si son demasiado grandes para localStorage
+     * (p. ej. después de importar MICROMARK con muchas ventas) solo están en la base de datos del programa:
+     * Persistencia los deja en DB.datosEnMemoria y en localStorage queda solo una marca {soloServidor, rev}.
+     * Devuelve false si en localStorage hay una marca y no hay datos en memoria (hay que leer el servidor).
+     */
     cargar: function () {
       var crudo = null;
       var migrado = false;
-      try { crudo = localStorage.getItem(CLAVE); } catch (e) { crudo = null; }
-      if (crudo) {
+      var enMemoria = api.datosEnMemoria;
+      api.datosEnMemoria = null;
+      if (!enMemoria) {
+        try { crudo = localStorage.getItem(CLAVE); } catch (e) { crudo = null; }
+        if (crudo && crudo.length < 500 && crudo.indexOf('"soloServidor"') >= 0) {
+          if (api.cargado) return false; // Otra ventana guardó: los datos se leen del servidor (ver App)
+          // Al iniciar sin poder leer el servidor: no hay datos; no se guarda nada hasta reabrir
+          api.sinDatos = true;
+          api.data = vacio();
+          return false;
+        }
+      } else {
+        api.soloServidor = true;
+      }
+      api.sinDatos = false;
+      if (enMemoria || crudo) {
         try {
-          var leido = JSON.parse(crudo);
+          var leido = enMemoria || JSON.parse(crudo);
           var nCat = Array.isArray(leido.categorias) ? leido.categorias.length : -1;
           api.data = normalizar(leido);
           // Datos de una versión anterior (o categorías nuevas detectadas): se guardan ya migrados
@@ -130,7 +150,40 @@ var DB = (function () {
         cambio = true;
       }
       if (sincronizarCategorias(api.data)) cambio = true;
+      api.cargado = true;
       if (cambio) api.guardar();
+      return true;
+    },
+
+    /** Datos recibidos del servidor que no caben en localStorage (los usa la próxima llamada a cargar). */
+    datosEnMemoria: null,
+    /** true si los datos ya no caben en localStorage y se guardan solo en la base de datos del programa. */
+    soloServidor: false,
+    /** true si al iniciar no se pudieron leer los datos (solo en la base de datos y el servidor no respondió). */
+    sinDatos: false,
+    cargado: false,
+
+    /**
+     * Guarda el estado en localStorage. Si no cabe y está el lanzador de escritorio (Persistencia), queda
+     * solo en la base de datos del programa y en localStorage se deja una marca pequeña. Devuelve false si no se pudo.
+     */
+    guardarLocal: function (datos) {
+      var servidor = !!(window.Persistencia && Persistencia.activo());
+      if (!api.soloServidor || datos) {
+        try {
+          localStorage.setItem(CLAVE, JSON.stringify(datos || api.data));
+          if (datos) api.soloServidor = false;
+          return true;
+        } catch (e) {
+          if (!servidor) { U.toast('No se pudo guardar en el navegador: ' + e.message, 'error'); return false; }
+          api.soloServidor = true;
+          if (datos) api.datosEnMemoria = datos;
+        }
+      }
+      try {
+        localStorage.setItem(CLAVE, JSON.stringify({ soloServidor: true, rev: Number((datos || api.data).rev) || 0 }));
+      } catch (e2) { /* sin acceso a localStorage */ }
+      return true;
     },
 
     /**
@@ -139,14 +192,13 @@ var DB = (function () {
      * se envían a la base de datos de inmediato, sin esperar.
      */
     guardar: function (urgente) {
-      marcarAcceso();
-      api.data.rev = (Number(api.data.rev) || 0) + 1;
-      try {
-        localStorage.setItem(CLAVE, JSON.stringify(api.data));
-      } catch (e) {
-        U.toast('No se pudo guardar en el navegador: ' + e.message, 'error');
+      if (api.sinDatos) {
+        U.toast('Los datos todavía no se leyeron de la base de datos. Cierre y vuelva a abrir el programa.', 'error');
         return;
       }
+      marcarAcceso();
+      api.data.rev = (Number(api.data.rev) || 0) + 1;
+      if (!api.guardarLocal()) return;
       // Copia en archivo cuando corre dentro del lanzador de escritorio (ver js/persistencia.js)
       if (window.Persistencia) Persistencia.cambio(!!urgente);
     },
@@ -172,10 +224,16 @@ var DB = (function () {
       return U.fmtCant(n);
     },
 
-    porCodigo: function (codigo) {
+    /** Producto por código. Los inactivos (dados de baja en MICROMARK) no se encuentran, salvo con todos = true. */
+    porCodigo: function (codigo, todos) {
       codigo = String(codigo || '').trim();
       if (!codigo) return null;
-      return api.data.productos.find(function (p) { return p.codigo && p.codigo === codigo; }) || null;
+      return api.data.productos.find(function (p) { return p.codigo && p.codigo === codigo && (todos || !p.inactivo); }) || null;
+    },
+
+    /** Productos activos (los inactivos no aparecen en la caja ni en las búsquedas). */
+    productosActivos: function () {
+      return api.data.productos.filter(function (p) { return !p.inactivo; });
     },
 
     /**
@@ -207,7 +265,8 @@ var DB = (function () {
         precioCompra: U.r2(U.num(p.precioCompra)),
         precioVenta: U.r2(U.num(p.precioVenta)),
         stock: U.r3(U.num(p.stock)),
-        stockMinimo: U.r3(U.num(p.stockMinimo))
+        stockMinimo: U.r3(U.num(p.stockMinimo)),
+        inactivo: p.inactivo === undefined ? !!(anterior && anterior.inactivo) : !!p.inactivo
       };
       if (!limpio.nombre) throw new Error('El nombre es obligatorio.');
       if (limpio.precioVenta <= 0) throw new Error('El precio de venta debe ser mayor a 0.');
@@ -222,6 +281,7 @@ var DB = (function () {
       if (i >= 0) {
         var ant = api.data.productos[i];
         limpio.creado = ant.creado;
+        ['importado', 'mmId'].forEach(function (k) { if (ant[k] !== undefined) limpio[k] = ant[k]; });
         api.data.productos[i] = limpio;
         // Historial: cambio de stock (ajuste) y/o de precios hechos desde Productos
         var dif = U.restaCant(limpio.stock, U.r3(U.num(ant.stock)));
@@ -243,9 +303,9 @@ var DB = (function () {
         }
         // Historial: cualquier otro cambio de datos (nombre, código, categoría, unidad, ubicación, stock mínimo)
         var CAMPOS = [['nombre', 'Nombre'], ['codigo', 'Código'], ['categoria', 'Categoría'], ['unidad', 'Unidad'],
-          ['granel', 'A granel'], ['ubicacion', 'Ubicación'], ['stockMinimo', 'Stock mínimo']];
+          ['granel', 'A granel'], ['ubicacion', 'Ubicación'], ['stockMinimo', 'Stock mínimo'], ['inactivo', 'Inactivo']];
         var verValor = function (k, v) {
-          if (k === 'granel') return v ? 'sí' : 'no';
+          if (k === 'granel' || k === 'inactivo') return v ? 'sí' : 'no';
           if (k === 'stockMinimo') return String(U.r3(U.num(v)));
           return (v === undefined || v === null || v === '') ? '(vacío)' : String(v);
         };
@@ -323,7 +383,7 @@ var DB = (function () {
     },
 
     stockBajo: function () {
-      return api.data.productos.filter(function (p) { return p.stock <= p.stockMinimo; })
+      return api.data.productos.filter(function (p) { return !p.inactivo && p.stock <= p.stockMinimo; })
         .sort(function (a, b) { return a.stock - b.stock; });
     },
 
@@ -795,7 +855,7 @@ var DB = (function () {
     iniciarAuditoria: function (desde, hasta, nota) {
       var u = Auth.exigirAdmin();
       if (api.auditoriaEnCurso()) throw new Error('Ya hay un conteo físico en curso. Finalícelo o cancélelo primero.');
-      if (!api.data.productos.length) throw new Error('No hay productos para contar.');
+      if (!api.productosActivos().length) throw new Error('No hay productos para contar.');
       var hoy = new Date();
       if (!fechaValida(hasta)) hasta = U.fechaInput(hoy);
       if (!fechaValida(desde)) desde = U.fechaInput(new Date(hoy.getFullYear(), hoy.getMonth(), 1));
@@ -805,7 +865,7 @@ var DB = (function () {
         id: U.uid(), numero: api.data.auditorias.reduce(function (m, x) { return Math.max(m, numeroAuditoria(api.data.auditorias, x)); }, 0) + 1,
         fecha: hasta, desde: desde, hasta: hasta, inicio: ahora(), estado: 'en_curso',
         nota: txt(nota), usuarioId: u.id, usuarioNombre: u.nombre,
-        items: api.data.productos.slice().sort(function (x, y) { return x.nombre.localeCompare(y.nombre, 'es'); }).map(function (p) {
+        items: api.productosActivos().sort(function (x, y) { return x.nombre.localeCompare(y.nombre, 'es'); }).map(function (p) {
           return {
             productoId: p.id, codigo: p.codigo, nombre: p.nombre, categoria: p.categoria, ubicacion: p.ubicacion || '',
             costo: p.precioCompra, stockInicial: p.stock, fisico: null
@@ -1018,6 +1078,7 @@ var DB = (function () {
       if (Auth.claveCorrecta(u, nueva) && u.debeCambiarClave) throw new Error('La nueva contraseña debe ser distinta de la actual.');
       u.sal = Auth.nuevaSal();
       u.hash = Auth.hashClave(u.sal, nueva);
+      delete u.hashMicromark; // Ya no se usa la contraseña de MICROMARK
       u.debeCambiarClave = false;
       u.intentosFallidos = 0;
       u.bloqueadoHasta = null;
@@ -1131,6 +1192,69 @@ var DB = (function () {
       api.guardar(true);
     },
 
+    /* ---------- Importación desde MICROMARK PRO (ver js/micromark.js) ---------- */
+    /**
+     * ¿Instalación nueva? Sin productos, ventas, clientes ni cajas, sin una importación anterior y solo con
+     * la cuenta inicial admin / admin123 sin usar. En ese caso se puede importar sin iniciar sesión.
+     */
+    esInstalacionNueva: function () {
+      var d = api.data;
+      return !api.sinDatos && !d.productos.length && !d.ventas.length && !d.clientes.length && !d.cajas.length &&
+        !d.ingresos.length && !d.empleados.length && !d.importacionMicromark && d.usuarios.length === 1 && api.claveInicialPendiente();
+    },
+
+    /** ¿Hay datos del negocio que una importación reemplazaría? (ventas o productos) */
+    tieneDatosNegocio: function () { return api.data.ventas.length > 0 || api.data.productos.length > 0; },
+
+    /** "Empezar sin importar" en la pantalla de inicio: no se vuelve a ofrecer allí (sí en Configuración). */
+    omitirMicromark: function () {
+      if (!api.esInstalacionNueva()) return;
+      api.data.config.micromarkOmitido = true;
+      api.guardar(true);
+    },
+
+    /**
+     * Reemplaza TODOS los datos por los importados de MICROMARK (armados y validados en memoria por
+     * Micromark.convertir). En una instalación nueva no requiere sesión; si no, el administrador debe
+     * escribir su contraseña. Se conserva la configuración (con el nombre del negocio que indique la
+     * importación) y la revisión sigue avanzando. Se guarda una sola vez, de inmediato.
+     */
+    reemplazarConImportacion: function (nuevos, clave) {
+      if (!api.esInstalacionNueva()) {
+        var admin = Auth.exigirAdmin();
+        if (!Auth.claveCorrecta(admin, clave)) throw new Error('La contraseña de administrador no es correcta.');
+      }
+      var d = normalizar(nuevos);
+      asegurarAdmin(d);
+      d.rev = Number(api.data.rev) || 0;
+      d.sembrado = true;
+      var anterior = api.data;
+      api.data = d;
+      try {
+        // Totales de los conteos importados (para el historial), calculados con los datos ya convertidos
+        d.auditorias.forEach(function (a) { if (a.importado && !a.totales) a.totales = api.cruceAuditoria(a).totales; });
+      } catch (e) {
+        api.data = anterior;
+        throw e;
+      }
+      api.guardar(true);
+      return d;
+    },
+
+    /**
+     * Primer ingreso de un usuario importado de MICROMARK: su contraseña ya se verificó con la base de
+     * MICROMARK; se guarda con el formato propio (sal + SHA-256) y se borra la de MICROMARK. No requiere sesión.
+     */
+    migrarClaveMicromark: function (id, clave) {
+      var u = api.usuario(id);
+      if (!u || !u.hashMicromark) return;
+      u.sal = Auth.nuevaSal();
+      u.hash = Auth.hashClave(u.sal, clave);
+      delete u.hashMicromark;
+      u.debeCambiarClave = false;
+      api.guardar(true);
+    },
+
     /**
      * "Empezar de cero": borra todos los datos del negocio (productos, categorías, ventas, cajas, ingresos,
      * movimientos, clientes, empleados, conteos…). Se conservan las cuentas de usuario y la configuración.
@@ -1233,7 +1357,7 @@ var DB = (function () {
     do {
       sec.interno = (Number(sec.interno) || 0) + 1;
       codigo = 'G' + String(sec.interno).padStart(4, '0');
-    } while (api.porCodigo(codigo));
+    } while (api.porCodigo(codigo, true));
     return codigo;
   }
 
@@ -1421,6 +1545,7 @@ var DB = (function () {
       p.granel = !!p.granel && p.unidad !== 'unidad';
       p.codigoInterno = !!p.codigoInterno;
       p.presentacion = normalizarPresentacion(p.presentacion);
+      p.inactivo = !!p.inactivo;
     });
     out.categorias = out.categorias.filter(function (c) { return c && txt(c.nombre); });
     out.categorias.forEach(function (c) {
@@ -1480,6 +1605,9 @@ var DB = (function () {
     });
     var maxNum = out.ventas.reduce(function (m, v) { return Math.max(m, Number(v.numero) || 0); }, 0);
     if (out.secuencia.venta < maxNum) out.secuencia.venta = maxNum;
+    // Importación desde MICROMARK PRO: datos de la importación y archivo completo de las tablas originales
+    if (d.importacionMicromark && typeof d.importacionMicromark === 'object') out.importacionMicromark = d.importacionMicromark;
+    if (Array.isArray(d.archivoMicromark)) out.archivoMicromark = d.archivoMicromark;
     return out;
   }
 

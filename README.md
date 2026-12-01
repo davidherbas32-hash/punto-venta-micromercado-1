@@ -31,6 +31,8 @@ Hecha con HTML, CSS y JavaScript puro, sin dependencias externas ni paso de comp
 > asistencia, ingresos/egresos de caja, conteo físico de inventario, cierre de turno con
 > contraseña, número de factura, exportación a Excel y bloqueo por intentos fallidos— manteniendo
 > la interfaz moderna y la separación entre la ventana de administración y la de caja.
+> Los datos de una tienda que usaba MICROMARK se pueden pasar completos: ver
+> **Pasar de MICROMARK PRO al Punto de Venta**.
 
 ## Usuarios y roles (dos ventanas)
 
@@ -299,6 +301,80 @@ pueden sumar y ordenar en Excel, LibreOffice o Google Sheets.
   Windows). Al abrir `PuntoVenta.exe` de nuevo, todo empieza desde cero. Exporte antes un respaldo si
   quiere conservar algo.
 
+## Pasar de MICROMARK PRO al Punto de Venta
+
+Para una tienda que hoy trabaja con **MICROMARK PRO** (por ejemplo "Distribuidora San Miguel Arcángel"):
+el Punto de Venta encuentra la base de datos de MICROMARK en la computadora y **pasa todo**: productos y
+categorías, stock actual, todas las ventas (también las anuladas), usuarios **con sus mismas contraseñas**,
+clientes y sus deudas, empleados y asistencia, ingresos de mercadería, otros ingresos de caja y auditorías
+de inventario. Funciona solo con el programa de escritorio (`PuntoVenta.exe`).
+
+### Pasos en la computadora de la tienda
+
+1. **Cierre MICROMARK PRO** (así su base queda con lo último guardado).
+2. Copie `PuntoVenta.exe` a la computadora y ábralo (doble clic).
+3. La primera vez, antes del inicio de sesión, el programa busca la base de MICROMARK
+   (`micromarkt.db` u otro archivo `.db` con las tablas de MICROMARK) en `%APPDATA%` y
+   `%LOCALAPPDATA%` (carpetas `DistribuidoraSanMiguelArcangel`, `MicromarkProV2`…), en la ruta que
+   MICROMARK recuerda (`micromark_database_path.txt`), junto al programa, en el Escritorio, Documentos y
+   Descargas.
+   - Si la encuentra aparece **"Se encontró la base de datos de MICROMARK en esta computadora"** con la
+     ruta, la fecha de la última modificación y cuántos productos, ventas, usuarios y clientes tiene.
+     Si hay varias, elija cuál (primero aparece la que tiene más ventas).
+   - Si no la encuentra aparece **"No se encontró la base de MICROMARK automáticamente"**. Con
+     **"Elegir archivo a mano"** puede elegir el archivo aunque tenga otro nombre o esté en otra carpeta
+     o en un pendrive.
+4. Toque **"Importar todo"**. Se muestra una **vista previa**: cuántos registros hay de cada cosa y cómo
+   se importan, el total de las ventas válidas, el período de las ventas, cómo se interpretan las horas,
+   cómo quedan los roles y los métodos de pago, y avisos (por ejemplo, ventas de un producto que ya se
+   borró). Revise y toque **IMPORTAR**.
+5. Al terminar se ve el **informe** (cantidades de MICROMARK e importadas, y la comprobación de que el
+   total de ventas, la cantidad de productos y las unidades en stock cuadran), con **"Descargar informe"**.
+6. **Entre con su usuario y contraseña de MICROMARK** (los mismos de siempre). Cada usuario debe entrar
+   una vez en la computadora: en ese momento su contraseña pasa al formato de este programa y desde ahí
+   funciona aunque ya no esté el archivo de MICROMARK (también en el teléfono).
+7. **Deje de usar MICROMARK.** Las ventas que se hagan en MICROMARK después de importar **no** se
+   incluyen. Si se vendió algo en MICROMARK, vuelva a importar (Configuración → **Importar desde MICROMARK
+   PRO**) **antes** de empezar a vender en el Punto de Venta.
+
+Si no quiere importar, toque **"Empezar sin importar"**: aparece el inicio de sesión normal
+(`admin` / `admin123`). La importación sigue disponible en **Configuración → Importar desde MICROMARK PRO**
+(solo administrador). Si el programa ya tiene ventas o productos, allí la importación **reemplaza** todos
+los datos: pide escribir `BORRAR` y la contraseña del administrador y **antes descarga un respaldo
+automático** (JSON). Volver a importar no duplica nada.
+
+### La base original nunca se modifica
+
+El programa **copia** la base de MICROMARK (con sus archivos `-wal`/`-shm`) y lee la copia. Las copias
+quedan en `%LOCALAPPDATA%\PuntoVentaMicromercado\importacion`. Si algo falla, no se cambia nada: la
+importación se arma y se verifica completa antes de reemplazar los datos (todo o nada).
+
+### Cómo se pasan los datos
+
+| MICROMARK | En el Punto de Venta |
+|---|---|
+| Usuarios | Mismo usuario, nombre y contraseña. Roles: `admin` → Administrador, `supervisor` → Administrador, `cajero` → Cajera/Cajero. Los inactivos siguen sin poder entrar. No se pide cambiar la contraseña. Si MICROMARK tiene un administrador activo se quita la cuenta inicial `admin`/`admin123`. |
+| Categorías | Con su estado (activa/inactiva). |
+| Productos | Código, nombre, categoría, precios de compra y venta, **stock actual**, stock mínimo y ubicación. Los dados de baja en MICROMARK quedan **inactivos**: no aparecen en la caja ni en las búsquedas; en Productos se ven con "Mostrar inactivos" (y se pueden reactivar). Sin código → código interno. MICROMARK no tiene unidades: todo queda "por unidad", salvo los que dicen claramente "granel" o "(kg)" en el nombre, que quedan a granel por kg. |
+| Ventas y su detalle | Con su número de factura original (p. ej. `F-000123`), fecha, cajero, cliente, descuento, método de pago, recibido/cambio y anulación (motivo, fecha y quién). Las líneas de productos que ya no existen se conservan con su nombre. **No cambian el stock** (el stock de MICROMARK ya las descuenta). No pertenecen a ningún turno de caja. Las facturas nuevas siguen después del número más alto. |
+| Métodos de pago | Efectivo → Efectivo; QR → QR; Tarjeta Crédito/Débito → Tarjeta; Transferencia → QR; Crédito → Crédito. Se guarda el nombre original y se ve en el detalle y el ticket (p. ej. "QR (Transferencia)"). |
+| Clientes | Nombre, apellido, cédula, límite y **crédito usado (deuda)**, categoría y estado. |
+| Empleados y asistencia | Tal cual. |
+| Ingresos con producto | Historial de ingresos de mercadería (cantidad, costo = monto / cantidad, monto, nota, usuario, fecha), sin cambiar el stock. |
+| Ingresos sin producto | Otros ingresos de caja (concepto, monto, método, usuario, notas). |
+| Auditorías de inventario | Historial de conteos físicos (marcados "MICROMARK"), con período, stock inicial, ingresos, vendido, esperado y físico. No ajustan stock; las que estaban abiertas se importan como finalizadas de solo lectura. |
+| Todo lo demás | El **contenido completo de todas las tablas** de MICROMARK queda guardado dentro de los datos (y en cada respaldo), aunque algún campo no tenga lugar en este programa. |
+
+- **Horas:** MICROMARK guarda fechas sin zona horaria. El programa lo verifica en la propia base
+  (compara la fecha de cada venta con su fecha de registro, que SQLite guarda en UTC): si difieren en
+  horas exactas (p. ej. 4 h en Bolivia) las fechas son hora local; si no, se toman como UTC. Las que
+  traen la zona escrita (`+00:00`) se toman tal cual. La vista previa muestra lo detectado.
+- Si el nombre del negocio todavía es el de fábrica y la base está en la carpeta
+  `DistribuidoraSanMiguelArcangel`, el negocio pasa a llamarse "Distribuidora San Miguel Arcángel".
+- Bases grandes (decenas de miles de ventas) se importan en segundos. Si los datos no caben en el
+  almacenamiento del navegador (unos 5 MB), quedan solo en la base de datos del programa
+  (`puntoventa.db`) y se leen de allí al abrir.
+
 ## Lector de códigos (QR / barras)
 
 En **Configuración → Lector de códigos (QR / barras)** el administrador activa
@@ -549,6 +625,7 @@ js/inventario.js    Ingreso de mercadería (lote con lector, teléfono o búsque
 js/movimientos.js   Ingresos y egresos de caja
 js/clientes.js      Clientes, crédito y abonos
 js/empleados.js     Empleados y asistencia
+js/micromark.js     Importación desde MICROMARK PRO: búsqueda, vista previa, conversión e informe
 js/app.js           Inicio de sesión, navegación, atajos de teclado y arranque
 ```
 
@@ -611,6 +688,9 @@ Cuando la app corre dentro del lanzador (dirección `http://127.0.0.1:8765`), ad
   hasta lograrlo (nunca se descartan cambios). Un `409` (revisión rechazada) detiene los envíos.
 - Al cerrar u ocultar la ventana se envían los cambios pendientes (`fetch` con `keepalive`;
   el lanzador acepta también `POST`).
+- Si el estado no cabe en `localStorage` (p. ej. tras importar MICROMARK con muchas ventas), en
+  `localStorage` queda solo la marca `{"soloServidor": true, "rev": N}` y los datos se leen siempre de
+  `/__datos` (al abrir se espera hasta 60 s). Otra ventana abierta se pone al día leyendo `/__datos`.
 
 Abriendo `index.html` con doble clic (`file://`) no hay base de datos: los datos quedan solo en
 el navegador.

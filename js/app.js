@@ -92,6 +92,15 @@ var App = (function () {
     U.$('#login-error').hidden = true;
     U.$('#cambio-error').hidden = true;
     actualizarEstado();
+    if (DB.sinDatos) {
+      // Los datos solo están en la base de datos del programa y no se pudieron leer todavía
+      U.$('#login-form').hidden = true;
+      U.$('#login-error').textContent = 'No se pudieron leer los datos de la base de datos del programa. Espere unos segundos; si no se resuelve, cierre y vuelva a abrir el Punto de Venta.';
+      U.$('#login-error').hidden = false;
+      return;
+    }
+    // Instalación nueva con el programa de escritorio: ofrecer importar la base de MICROMARK PRO
+    if (!cambio && window.Micromark) Micromark.alMostrarLogin();
     if (cambio) {
       U.$('#cambio-nombre').textContent = u.nombre;
       U.$('#cambio-nueva').value = '';
@@ -177,7 +186,22 @@ var App = (function () {
       var usuario = U.$('#login-usuario').value.trim();
       var clave = U.$('#login-clave').value;
       if (!usuario || !clave) { mostrarError('#login-error', 'Escriba su usuario y contraseña.'); return; }
+      var boton = U.$('#login-form button[type=submit]');
+      if (boton.disabled) return;
       var r = Auth.iniciarSesion(usuario, clave);
+      if (r.micromark) {
+        // Usuario importado de MICROMARK que entra por primera vez: se verifica con su contraseña de MICROMARK
+        boton.disabled = true;
+        Auth.iniciarSesionMicromark(usuario, clave).then(function (r2) {
+          boton.disabled = false;
+          resultadoLogin(r2);
+        });
+        return;
+      }
+      resultadoLogin(r);
+    });
+
+    function resultadoLogin(r) {
       if (!r.ok) {
         mostrarError('#login-error', r.error);
         U.$('#login-clave').value = '';
@@ -189,7 +213,7 @@ var App = (function () {
       if (r.usuario.debeCambiarClave) { mostrarLogin(); return; }
       entrar();
       U.toast('Bienvenida/o, ' + r.usuario.nombre + '.');
-    });
+    }
 
     U.$('#login-cambio').addEventListener('submit', function (ev) {
       ev.preventDefault();
@@ -273,6 +297,7 @@ var App = (function () {
     Reportes.iniciar();
     Config.iniciar();
     Usuarios.iniciar();
+    if (window.Micromark) Micromark.iniciar();
     iniciarLogin();
     document.addEventListener('keydown', atajos);
     window.addEventListener('hashchange', desdeHash);
@@ -282,13 +307,22 @@ var App = (function () {
     // Sincronizar si los datos cambian en otra ventana (p. ej. un usuario desactivado)
     window.addEventListener('storage', function (ev) {
       if (ev.key && ev.key.indexOf('pos_micromercado') !== 0) return;
-      DB.cargar();
+      if (DB.cargar() === false) {
+        // La otra ventana guardó datos que solo están en la base de datos del programa: se leen de allí
+        var marca = null;
+        try { marca = JSON.parse(ev.newValue || 'null'); } catch (e) { marca = null; }
+        Persistencia.actualizar(marca && marca.rev || 0, function () { if (DB.cargar() !== false) refrescarTras(); });
+        return;
+      }
+      refrescarTras();
+    });
+    function refrescarTras() {
       if (U.$('#app').hidden) { actualizarEstado(); return; }
       var u = Auth.usuario();
       if (!u || u.debeCambiarClave) { recargarTodo(); return; }
       actualizarEstado();
       if (actual) VISTAS[actual].mostrar();
-    });
+    }
     if (Auth.usuario() && !Auth.usuario().debeCambiarClave) entrar(true);
     else mostrarLogin();
   }

@@ -34,7 +34,11 @@
      El servidor también acepta POST con el mismo cuerpo y cabeceras.
    - El estado de la sincronización se muestra en la cabecera (#cab-sync):
      "Guardado ✓", "Guardando…" o "Sin conexión con la base de datos — reintentando".
-   - Los fallos solo se avisan con console.warn; la app sigue funcionando con localStorage. */
+   - Los fallos solo se avisan con console.warn; la app sigue funcionando con localStorage.
+   - Datos grandes (p. ej. después de importar MICROMARK con muchas ventas) que no caben en localStorage
+     (~5 millones de caracteres): se guardan solo en la base de datos del programa. En localStorage queda
+     una marca {"soloServidor": true, "rev": N}; al iniciar los datos se leen del servidor y se pasan a la
+     app en memoria (DB.datosEnMemoria). Si otra ventana guarda, esta vuelve a leer el servidor (actualizar). */
 'use strict';
 
 var Persistencia = (function () {
@@ -170,7 +174,7 @@ var Persistencia = (function () {
     leerServidor(10000).then(function (res) {
       if (res.vacio) { revConfirmada = -1; enviar(); return; }
       if (res.rev >= revActual()) {
-        localStorage.setItem(DB.CLAVE, JSON.stringify(res.datos));
+        DB.guardarLocal(res.datos);
         revConfirmada = res.rev;
         // Mismo aviso que cuando otra ventana cambia los datos: recarga el estado y la pantalla
         try { window.dispatchEvent(new StorageEvent('storage', { key: DB.CLAVE })); } catch (e) { DB.cargar(); }
@@ -248,7 +252,7 @@ var Persistencia = (function () {
       }
       if (revActual() === revInicio) {
         aviso('La base de datos tiene datos más nuevos; se recarga la página.');
-        localStorage.setItem(DB.CLAVE, JSON.stringify(res.datos));
+        DB.guardarLocal(res.datos);
         location.reload();
         return;
       }
@@ -283,7 +287,9 @@ var Persistencia = (function () {
       }
     };
 
-    leerServidor(5000).then(function (res) {
+    // Si los datos solo están en la base del programa (no caben en localStorage) se espera más: no hay otra copia
+    var previo = localGuardado();
+    leerServidor(previo && previo.soloServidor ? 60000 : 5000).then(function (res) {
       var local = localGuardado();
       var revLocal = revDe(local);
       if (res.vacio || (local && Array.isArray(local.productos) && revLocal > res.rev)) {
@@ -291,7 +297,7 @@ var Persistencia = (function () {
         if (!res.vacio) aviso('El navegador tiene una revisión más nueva (' + revLocal + ') que la base de datos (' + res.rev + '); se envía la del navegador.');
         revConfirmada = res.vacio ? -1 : res.rev;
       } else {
-        localStorage.setItem(DB.CLAVE, JSON.stringify(res.datos));
+        DB.guardarLocal(res.datos); // Si no cabe en localStorage, queda en memoria para DB.cargar
         revConfirmada = res.rev;
       }
       conectado = true;
@@ -306,8 +312,46 @@ var Persistencia = (function () {
     });
   }
 
+  /**
+   * Otra ventana guardó datos que no caben en localStorage (solo dejó la marca soloServidor con su
+   * revisión): se leen del servidor y se cargan. Se reintenta un poco si el servidor todavía no tiene
+   * esa revisión (el PUT de la otra ventana puede estar en camino). cb() al terminar.
+   */
+  function actualizar(revMinima, cb) {
+    var intentos = 0;
+    var leer = function () {
+      leerServidor(10000).then(function (res) {
+        if (res.vacio) return;
+        if (res.rev < revMinima && ++intentos < 10) { setTimeout(leer, 300); return; }
+        if (res.rev < revActual()) return; // Esta ventana ya tiene algo más nuevo
+        DB.datosEnMemoria = res.datos;
+        revConfirmada = Math.max(revConfirmada, res.rev);
+        cb();
+      }).catch(function (e) {
+        aviso('No se pudieron leer los datos de otra ventana.', e);
+        if (++intentos < 10) setTimeout(leer, 1000);
+      });
+    };
+    leer();
+  }
+
+  /** Promesa que se cumple cuando la base de datos confirmó la revisión actual (o falla tras msLimite). */
+  function esperarGuardado(msLimite) {
+    var objetivo = revActual();
+    var inicio = Date.now();
+    return new Promise(function (ok, mal) {
+      if (!activo) { ok(); return; }
+      (function mirar() {
+        if (revConfirmada >= objetivo) { ok(); return; }
+        if (Date.now() - inicio > (msLimite || 60000)) { mal(new Error('La base de datos no confirmó el guardado.')); return; }
+        if (!enviando && !reintento && !temporizador) enviar();
+        setTimeout(mirar, 100);
+      })();
+    });
+  }
+
   return {
-    iniciar: iniciar, cambio: cambio, vaciar: vaciar,
+    iniciar: iniciar, cambio: cambio, vaciar: vaciar, actualizar: actualizar, esperarGuardado: esperarGuardado,
     activo: function () { return activo; },
     /** 'inactivo' | 'guardado' | 'guardando' | 'error' | 'conflicto' */
     estado: function () { return estado; },

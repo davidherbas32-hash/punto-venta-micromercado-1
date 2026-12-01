@@ -18,7 +18,9 @@ var Productos = (function () {
     var q = U.$('#prod-buscar').value.trim().toLowerCase();
     var cat = U.$('#prod-categoria').value;
     var soloBajo = U.$('#prod-solo-bajo').checked;
+    var inactivos = U.$('#prod-inactivos').checked;
     var lista = DB.data.productos.filter(function (p) {
+      if (p.inactivo && !inactivos) return false; // Inactivos ocultos salvo "Mostrar inactivos"
       if (cat && p.categoria !== cat) return false;
       if (soloBajo && p.stock > p.stockMinimo) return false;
       if (!q) return true;
@@ -35,10 +37,11 @@ var Productos = (function () {
       tbody.innerHTML = '<tr><td colspan="9" class="vacio">No hay productos que coincidan.</td></tr>';
     } else {
       tbody.innerHTML = lista.map(function (p) {
-        var bajo = p.stock <= p.stockMinimo;
-        return '<tr class="' + (bajo ? 'fila-bajo' : '') + '" data-id="' + e(p.id) + '">' +
+        var bajo = !p.inactivo && p.stock <= p.stockMinimo;
+        return '<tr class="' + (p.inactivo ? 'fila-inactiva' : bajo ? 'fila-bajo' : '') + '" data-id="' + e(p.id) + '">' +
           '<td class="mono">' + e(p.codigo || '—') + (p.codigoInterno ? ' <small class="badge" title="Código interno (sin código de barras)">interno</small>' : '') + '</td>' +
-          '<td>' + e(p.nombre) + (p.granel ? ' <span class="badge aviso">a granel</span>' : '') + '</td>' +
+          '<td>' + e(p.nombre) + (p.granel ? ' <span class="badge aviso">a granel</span>' : '') +
+          (p.inactivo ? ' <span class="badge" title="No aparece en la caja ni en las búsquedas">inactivo</span>' : '') + '</td>' +
           '<td>' + e(p.categoria) + '</td>' +
           '<td>' + e(p.ubicacion || '—') + '</td>' +
           '<td class="num">' + e(U.fmt(p.precioCompra)) + porUnidad(p) + '</td>' +
@@ -54,7 +57,9 @@ var Productos = (function () {
     }
     var bajos = DB.stockBajo().length;
     var valor = U.sum(DB.data.productos.map(function (p) { return U.mul(p.precioCompra, Math.max(p.stock, 0)); }));
+    var nInactivos = DB.data.productos.length - DB.productosActivos().length;
     U.$('#prod-resumen').innerHTML = e(lista.length + ' de ' + DB.data.productos.length + ' productos') +
+      (nInactivos ? e(' (' + nInactivos + ' inactivo' + (nInactivos === 1 ? '' : 's') + (U.$('#prod-inactivos').checked ? ')' : ' ocultos)')) : '') +
       ' · <span class="' + (bajos ? 'txt-peligro' : '') + '">' + e(bajos + ' con stock bajo') + '</span>' +
       ' · Valor del inventario (a precio de compra): <strong>' + e(U.fmt(valor)) + '</strong>';
   }
@@ -94,6 +99,9 @@ var Productos = (function () {
       '<label>Contenido <input type="text" inputmode="decimal" name="presContenido" placeholder="Ej.: 50" value="' + e(pres.contenido) + '"></label>' +
       '<p class="nota">Ejemplo: arroz a granel que se compra en bolsa de 50 kg. En Ingreso de mercadería se escribe cuántas bolsas y su precio, ' +
       'y se calcula el costo por kg.</p></fieldset>' +
+      '<label class="check col-2"><input type="checkbox" name="inactivo"' + (p.inactivo ? ' checked' : '') + '> ' +
+      '<span>Producto inactivo (dado de baja)<br><small class="nota">No aparece en la caja ni en las búsquedas; se conserva con su historial. ' +
+      'Se ve en esta lista con “Mostrar inactivos”.</small></span></label>' +
       '<p class="col-2 nota" id="prod-margen"></p>' +
       '<button type="submit" hidden></button>' +
       '</form>';
@@ -159,7 +167,7 @@ var Productos = (function () {
                 codigo: Lector.extraerCodigo(f.codigo.value), nombre: f.nombre.value, categoria: f.categoria.value, ubicacion: f.ubicacion.value,
                 precioCompra: f.precioCompra.value, precioVenta: f.precioVenta.value,
                 stock: f.stock.value, stockMinimo: f.stockMinimo.value,
-                unidad: f.unidad.value, granel: f.granel.checked,
+                unidad: f.unidad.value, granel: f.granel.checked, inactivo: f.inactivo.checked,
                 presentacion: U.num(f.presContenido.value) > 0 ? { nombre: f.presNombre.value, contenido: f.presContenido.value } : null
               });
             } catch (err) {
@@ -244,7 +252,8 @@ var Productos = (function () {
     op = op || {};
     var codigo = Lector.extraerCodigo(texto);
     if (!codigo) return false;
-    var p = DB.porCodigo(codigo) || (codigo !== String(texto).trim() ? DB.porCodigo(texto) : null);
+    // En Productos se encuentran también los inactivos (para poder reactivarlos)
+    var p = DB.porCodigo(codigo, true) || (codigo !== String(texto).trim() ? DB.porCodigo(texto, true) : null);
     if (p) {
       Lector.pitar(true);
       abrirFormulario(p.id);
@@ -262,6 +271,7 @@ var Productos = (function () {
     U.$('#prod-buscar').addEventListener('input', render);
     U.$('#prod-categoria').addEventListener('change', render);
     U.$('#prod-solo-bajo').addEventListener('change', render);
+    U.$('#prod-inactivos').addEventListener('change', render);
     U.$('#prod-tabla').addEventListener('click', function (ev) {
       var b = ev.target.closest('[data-acc]');
       if (!b) return;

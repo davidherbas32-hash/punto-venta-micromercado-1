@@ -83,26 +83,72 @@ var Auth = (function () {
         error: 'Cuenta bloqueada por demasiados intentos fallidos. Intente de nuevo en ' + minutos(resta) + ' min.'
       };
     }
-    if (!claveCorrecta(u, clave)) {
-      var r = DB.registrarIntentoFallido(u.id);
-      if (r.bloqueadoMs) {
-        return {
-          ok: false, bloqueadoMs: r.bloqueadoMs,
-          error: 'Demasiados intentos fallidos. La cuenta quedó bloqueada por ' + minutos(r.bloqueadoMs) + ' min.'
-        };
-      }
+    // Usuario importado de MICROMARK que todavía no entró: su contraseña se verifica con iniciarSesionMicromark
+    if (!(u.sal && u.hash) && u.hashMicromark) return { ok: false, micromark: true };
+    if (!claveCorrecta(u, clave)) return intentoFallido(u);
+    return concluirIngreso(u);
+  }
+
+  function intentoFallido(u) {
+    var r = DB.registrarIntentoFallido(u.id);
+    if (r.bloqueadoMs) {
       return {
-        ok: false,
-        error: 'Usuario o contraseña incorrectos. Le queda' + (r.restantes === 1 ? '' : 'n') + ' ' + r.restantes +
-          ' intento' + (r.restantes === 1 ? '' : 's') + ' antes del bloqueo.'
+        ok: false, bloqueadoMs: r.bloqueadoMs,
+        error: 'Demasiados intentos fallidos. La cuenta quedó bloqueada por ' + minutos(r.bloqueadoMs) + ' min.'
       };
     }
+    return {
+      ok: false,
+      error: 'Usuario o contraseña incorrectos. Le queda' + (r.restantes === 1 ? '' : 'n') + ' ' + r.restantes +
+        ' intento' + (r.restantes === 1 ? '' : 's') + ' antes del bloqueo.'
+    };
+  }
+
+  function concluirIngreso(u) {
     if (!u.activo) {
       return { ok: false, error: 'Este usuario está desactivado. Consulte con el administrador.' };
     }
     escribirSesion({ id: u.id, desde: new Date().toISOString() });
     DB.registrarIngreso(u.id);
     return { ok: true, usuario: u };
+  }
+
+  /**
+   * Primer ingreso de un usuario importado de MICROMARK PRO (tiene hashMicromark y todavía no tiene
+   * contraseña propia): el programa de escritorio verifica la contraseña con el formato de MICROMARK
+   * (POST /__micromark/clave: bcrypt o sha256 antiguo). Si es correcta se guarda en el formato propio
+   * (sal + SHA-256) y se borra la de MICROMARK, así los ingresos siguientes funcionan sin el archivo viejo.
+   * Los intentos fallidos y el bloqueo cuentan igual que siempre. Devuelve una promesa con el mismo
+   * resultado que iniciarSesion.
+   */
+  function iniciarSesionMicromark(nombreUsuario, clave) {
+    var u = DB.porUsuario(nombreUsuario);
+    if (!u) return Promise.resolve({ ok: false, error: 'Usuario o contraseña incorrectos.' });
+    if (u.sal && u.hash) return Promise.resolve(iniciarSesion(nombreUsuario, clave));
+    var resta = DB.bloqueoRestante(u);
+    if (resta) {
+      return Promise.resolve({
+        ok: false, bloqueadoMs: resta,
+        error: 'Cuenta bloqueada por demasiados intentos fallidos. Intente de nuevo en ' + minutos(resta) + ' min.'
+      });
+    }
+    var hash = u.hashMicromark;
+    return fetch('/__micromark/clave', {
+      method: 'POST', headers: { 'X-PuntoVenta': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hash: hash, clave: String(clave) })
+    }).then(function (r) {
+      if (!r.ok) throw new Error('respuesta ' + r.status);
+      return r.json();
+    }).then(function (res) {
+      var actual = DB.usuario(u.id); // Pudo recargarse el estado mientras se verificaba
+      if (!actual) return { ok: false, error: 'Usuario o contraseña incorrectos.' };
+      if (actual.sal && actual.hash) return iniciarSesion(nombreUsuario, clave);
+      if (!res || res.ok !== true) return intentoFallido(actual);
+      DB.migrarClaveMicromark(actual.id, clave);
+      return concluirIngreso(actual);
+    }, function () {
+      return { ok: false, error: 'No se pudo verificar la contraseña de MICROMARK: este usuario entra por primera vez y se necesita el programa de escritorio (PuntoVenta.exe). Intente de nuevo.' };
+    });
   }
 
   function cerrarSesion() {
@@ -154,7 +200,7 @@ var Auth = (function () {
 
   return {
     ROLES: ROLES, nuevaSal: nuevaSal, hashClave: hashClave, claveCorrecta: claveCorrecta,
-    usuario: usuario, iniciarSesion: iniciarSesion, cerrarSesion: cerrarSesion,
+    usuario: usuario, iniciarSesion: iniciarSesion, iniciarSesionMicromark: iniciarSesionMicromark, cerrarSesion: cerrarSesion,
     esAdmin: esAdmin, puedeVer: puedeVer, vistas: vistas, exigirSesion: exigirSesion,
     exigirAdmin: exigirAdmin, exigirCajero: exigirCajero, nombreRol: nombreRol, minutos: minutos
   };

@@ -18,7 +18,11 @@
         </div>
       </div>
 
-      <form id="login-form" autocomplete="off" novalidate>
+      <!-- Importación desde MICROMARK PRO en una instalación nueva (js/micromark.js) -->
+      <div class="mm-inicio" id="mm-inicio" hidden></div>
+
+      <!-- Oculto hasta que la app termine de cargar los datos (App.mostrarLogin lo muestra) -->
+      <form id="login-form" autocomplete="off" novalidate hidden>
         <h1>Iniciar sesión</h1>
         <label>Usuario <input type="text" name="usuario" id="login-usuario" autocomplete="username" autocapitalize="off" spellcheck="false"></label>
         <label>Contraseña <input type="password" name="clave" id="login-clave" autocomplete="current-password"></label>
@@ -182,6 +186,7 @@
             <input type="search" id="prod-buscar" placeholder="Buscar por nombre, código o categoría" aria-label="Buscar productos">
             <select id="prod-categoria" aria-label="Filtrar por categoría"></select>
             <label class="check"><input type="checkbox" id="prod-solo-bajo"> Solo stock bajo</label>
+            <label class="check"><input type="checkbox" id="prod-inactivos"> Mostrar inactivos</label>
           </div>
           <div class="tabla-scroll">
             <table class="tabla" id="prod-tabla">
@@ -511,6 +516,17 @@
             <p class="nota" id="config-info"></p>
           </div>
 
+          <div class="panel" id="config-micromark">
+            <h2>Importar desde MICROMARK PRO</h2>
+            <p>Pasa a este programa todos los datos del programa anterior MICROMARK PRO: productos, categorías, ventas (con anuladas),
+               usuarios con sus mismas contraseñas, clientes y créditos, empleados y asistencia, ingresos y auditorías de inventario.
+               La base de MICROMARK se copia y se lee la copia: el original nunca se modifica. Antes de importar verá un resumen.</p>
+            <p class="nota">Si este programa ya tiene ventas o productos, la importación los <strong>reemplaza</strong>: pide escribir
+               BORRAR y su contraseña, y antes descarga un respaldo automático.</p>
+            <div id="mm-config"></div>
+            <p class="nota" id="mm-config-info"></p>
+          </div>
+
           <div class="panel" id="config-caja">
             <h2>Caja</h2>
             <label class="check interruptor"><input type="checkbox" id="config-manual"> <strong>Permitir artículos manuales en caja</strong></label>
@@ -577,6 +593,7 @@
   <script src="js/caja.js"></script>
   <script src="js/reportes.js"></script>
   <script src="js/config.js"></script>
+  <script src="js/micromark.js"></script>
   <script src="js/usuarios.js"></script>
   <script src="js/categorias.js"></script>
   <script src="js/inventario.js"></script>
