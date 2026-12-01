@@ -473,6 +473,50 @@ func (a *almacen) limpiarCopias() {
 	}
 }
 
+// respaldo hace una copia completa y consistente de la base en copias/respaldo-<motivo>-<fecha>.db.
+// Estas copias (pedidas antes de operaciones grandes, como importar) no se borran solas.
+func (a *almacen) respaldo(motivo string) (string, error) {
+	limpio := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' {
+			return r
+		}
+		return -1
+	}, strings.ToLower(motivo))
+	if limpio == "" {
+		limpio = "manual"
+	}
+	if len(limpio) > 40 {
+		limpio = limpio[:40]
+	}
+	nombre := filepath.Join(a.copias, "respaldo-"+limpio+"-"+time.Now().Format("2006-01-02_150405")+".db")
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if _, err := a.db.Exec(`VACUUM INTO ?`, nombre); err != nil {
+		return "", err
+	}
+	log.Println("Copia de seguridad:", nombre)
+	return nombre, nil
+}
+
+// ServeRespaldo atiende POST /__respaldo {"motivo": "..."} -> {"archivo": "..."}.
+func (a *almacen) ServeRespaldo(w http.ResponseWriter, r *http.Request) {
+	if !localPermitido(w, r) {
+		return
+	}
+	var d struct{ Motivo string }
+	if !leerJSON(r, &d) {
+		http.Error(w, "datos no válidos", http.StatusBadRequest)
+		return
+	}
+	archivo, err := a.respaldo(d.Motivo)
+	if err != nil {
+		log.Println("Error en copia de seguridad:", err)
+		http.Error(w, "no se pudo hacer la copia de seguridad: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	escribirJSON(w, map[string]any{"archivo": archivo})
+}
+
 func (a *almacen) cerrar() {
 	a.mu.Lock()
 	defer a.mu.Unlock()

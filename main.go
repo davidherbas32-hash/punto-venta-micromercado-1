@@ -103,6 +103,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.Handle("/__datos", alm)
+	mux.HandleFunc("/__respaldo", alm.ServeRespaldo)
 	puente := nuevoPuente(carpeta, sub, alm)
 	puente.registrar(mux)
 	registrarMicromark(mux, carpeta)

@@ -58,7 +58,7 @@ var App = (function () {
     var c = DB.data.config;
     U.$('#marca-nombre').textContent = c.nombre || 'Micromercado';
     U.$('#login-negocio').textContent = c.nombre || 'Micromercado';
-    document.title = 'Punto de Venta - ' + (c.nombre || 'Micromercado');
+    document.title = c.nombre ? c.nombre + ' — Punto de Venta' : 'Punto de Venta - Micromercado';
     var u = Auth.usuario();
     var el = U.$('#estado-caja');
     Persistencia.pintar();

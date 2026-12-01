@@ -562,12 +562,12 @@ var Micromark = (function () {
     });
     if (malas) avisos.push(malas + ' fecha(s) con un formato no reconocido: se usó la fecha de registro (el texto original queda en el archivo).');
 
-    /* Configuración: se conserva; el nombre de la tienda solo si sigue el de fábrica y la base es de la tienda */
+    /* Configuración: se conserva; si el nombre de la tienda sigue el de fábrica se pone el de la distribuidora */
     var config = JSON.parse(JSON.stringify(cfgActual));
     delete config.micromarkOmitido;
     var rutaTxt = (txt(origen.ruta) + ' ' + txt(origen.nombre)).toLowerCase().replace(/[\s_\-]/g, '');
     var nombreCambiado = false;
-    if ((!txt(config.nombre) || txt(config.nombre) === NOMBRE_POR_DEFECTO) && rutaTxt.indexOf(CARPETA_TIENDA) >= 0) {
+    if (!txt(config.nombre) || txt(config.nombre) === NOMBRE_POR_DEFECTO) {
       config.nombre = NOMBRE_TIENDA;
       nombreCambiado = true;
     }
@@ -973,11 +973,27 @@ var Micromark = (function () {
       if (st.ocupado || !st.conv) return;
       var conv = st.conv;
       progreso('Importando… no cierre el programa.');
-      esperar().then(function () {
-        if (respaldo) {
-          // Respaldo automático de los datos actuales antes de reemplazarlos
-          U.descargar('respaldo-antes-de-importar-micromark-' + U.fechaInput() + '.json', DB.exportar(), 'application/json');
-        }
+      progreso('Haciendo copia de seguridad de la base de datos antes de importar…');
+      // 1) Copia de seguridad completa de la base del programa ANTES de guardar nada.
+      //    Si no se puede hacer, la importación se cancela y no se toca nada.
+      fetch('/__respaldo', { method: 'POST', headers: { 'X-PuntoVenta': '1', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ motivo: 'antes-de-importar-micromark' }), cache: 'no-store' })
+        .then(function (r) {
+          if (!r.ok) return r.text().then(function (t) { throw new Error(t || ('respuesta ' + r.status)); });
+          return r.json();
+        })
+        .then(function (res) {
+          st.respaldo = res && res.archivo;
+          if (respaldo) {
+            // Además, respaldo de los datos actuales en un archivo descargado
+            U.descargar('respaldo-antes-de-importar-micromark-' + U.fechaInput() + '.json', DB.exportar(), 'application/json');
+          }
+          return esperar();
+        }, function (err) {
+          throw new Error('no se pudo hacer la copia de seguridad de la base de datos (' + (err && err.message ? err.message : err) + '). No se cambió nada.');
+        })
+      .then(function () {
+        progreso('Importando… no cierre el programa.');
         DB.reemplazarConImportacion(conv.datos, claveAdmin);
         progreso('Guardando en la base de datos del programa…');
         return Persistencia.esperarGuardado(120000).then(function () { return true; }, function () { return false; });
@@ -985,7 +1001,8 @@ var Micromark = (function () {
         st.ocupado = false;
         st.fase = 'final';
         App.actualizarEstado();
-        var aviso = guardado ? '' : '<p class="login-error">La base de datos del programa todavía no confirmó el guardado; no cierre el programa hasta que la cabecera diga “Guardado ✓”.</p>';
+        var aviso = (st.respaldo ? '<p class="nota">Copia de seguridad hecha antes de importar: <span class="mono">' + U.esc(st.respaldo) + '</span></p>' : '') +
+          (guardado ? '' : '<p class="login-error">La base de datos del programa todavía no confirmó el guardado; no cierre el programa hasta que la cabecera diga “Guardado ✓”.</p>');
         if (modo === 'inicio') {
           U.$('.login-caja').classList.add('mm-ancha');
           cont.innerHTML = '<div class="mm-tarjeta mm-final">' + aviso + htmlInforme(conv.resumen) +

@@ -2,11 +2,27 @@ package main
 
 import (
 	"log"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 )
+
+// esNuestro: el proceso es un Punto de Venta (con cualquiera de los nombres del .exe).
+func esNuestro(info string) bool {
+	nombres := []string{"puntoventa", "punto de venta", "distribuidora san miguel"}
+	if exe, err := os.Executable(); err == nil {
+		nombres = append(nombres, strings.ToLower(filepath.Base(exe)))
+	}
+	for _, n := range nombres {
+		if strings.Contains(info, n) {
+			return true
+		}
+	}
+	return false
+}
 
 // sinVentana ejecuta un comando de Windows sin mostrar una ventana negra.
 func sinVentana(nombre string, args ...string) *exec.Cmd {
@@ -35,7 +51,7 @@ func cerrarOtraInstancia() {
 			continue
 		}
 		info, _ := sinVentana("tasklist", "/FI", "PID eq "+strconv.Itoa(pid), "/FO", "CSV", "/NH").Output()
-		if !strings.Contains(strings.ToLower(string(info)), "puntoventa") {
+		if !esNuestro(strings.ToLower(string(info))) {
 			log.Println("El puerto lo ocupa otro programa, no se cierra:", strings.TrimSpace(string(info)))
 			continue
 		}
