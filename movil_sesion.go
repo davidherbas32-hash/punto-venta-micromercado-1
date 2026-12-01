@@ -132,6 +132,7 @@ type usuarioDB struct {
 	Activo           *bool  `json:"activo"`
 	Sal              string `json:"sal"`
 	Hash             string `json:"hash"`
+	HashMicromark    string `json:"hashMicromark"`
 	DebeCambiarClave bool   `json:"debeCambiarClave"`
 	BloqueadoHasta   string `json:"bloqueadoHasta"`
 }
@@ -372,9 +373,12 @@ func (p *puenteMovil) login(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	correcta := false
-	if u != nil && u.Sal != "" {
+	if u != nil && u.Sal != "" && u.Hash != "" {
 		h := sha256.Sum256([]byte(u.Sal + ":" + d.Clave))
 		correcta = subtle.ConstantTimeCompare([]byte(hex.EncodeToString(h[:])), []byte(strings.ToLower(u.Hash))) == 1
+	} else if u != nil && u.HashMicromark != "" {
+		// Usuario importado de MICROMARK que todavía no entró en la computadora
+		correcta = verificarClaveMicromark(u.HashMicromark, d.Clave)
 	}
 	if u != nil && u.BloqueadoHasta != "" {
 		if t, err := time.Parse(time.RFC3339, u.BloqueadoHasta); err == nil && time.Now().Before(t) {

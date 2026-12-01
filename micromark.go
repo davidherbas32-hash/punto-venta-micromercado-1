@@ -113,7 +113,7 @@ func contarMicromark(ruta string) (map[string]int, error) {
 			conteos[t] = n
 		}
 	}
-	for _, t := range []string{"usuarios", "productos", "ventas"} {
+	for _, t := range []string{"usuarios", "productos", "ventas", "detalle_ventas"} {
 		if _, ok := conteos[t]; !ok {
 			return nil, errors.New("no es una base de MICROMARK (falta la tabla " + t + ")")
 		}
@@ -121,8 +121,9 @@ func contarMicromark(ruta string) (map[string]int, error) {
 	return conteos, nil
 }
 
-func buscarMicromark() []baseMicromark {
+func buscarMicromark(propia string) []baseMicromark {
 	vistos := map[string]bool{}
+	propia = strings.ToLower(filepath.Clean(propia))
 	var res []baseMicromark
 	for _, d := range carpetasMicromark() {
 		// micromarkt.db y cualquier otro .db de la carpeta que tenga las tablas de MICROMARK
@@ -132,6 +133,10 @@ func buscarMicromark() []baseMicromark {
 		}
 		for _, ruta := range rutas {
 			clave := strings.ToLower(filepath.Clean(ruta))
+			// Nunca la base de este mismo programa (ni sus copias de seguridad)
+			if propia != "" && strings.HasPrefix(clave, propia) {
+				continue
+			}
 			if vistos[clave] {
 				continue
 			}
@@ -274,7 +279,7 @@ func registrarMicromark(mux *http.ServeMux, carpeta string) {
 		if !localPermitido(w, r) {
 			return
 		}
-		bases := buscarMicromark()
+		bases := buscarMicromark(carpeta)
 		if bases == nil {
 			bases = []baseMicromark{}
 		}

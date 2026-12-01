@@ -47,7 +47,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const maxDatos = 100 << 20 // 100 MB
+const maxDatos = 1 << 30 // 1 GB (historiales muy grandes importados de MICROMARK)
 
 type almacen struct {
 	mu      sync.Mutex
