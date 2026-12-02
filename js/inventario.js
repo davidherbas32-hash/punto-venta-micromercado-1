@@ -211,10 +211,11 @@ var Ingresos = (function () {
     if (!t) return [];
     return DB.data.productos.filter(function (p) {
       if (p.inactivo) return false;
-      return sinAcentos(p.nombre).indexOf(t) >= 0 || (p.codigo && p.codigo.toLowerCase().indexOf(t) >= 0);
+      return sinAcentos(p.nombre).indexOf(t) >= 0 || DB.codigoContiene(p, t);
     }).sort(function (a, b) {
-      var pa = a.codigo.toLowerCase() === t ? 0 : sinAcentos(a.nombre).indexOf(t) === 0 ? 1 : 2;
-      var pb = b.codigo.toLowerCase() === t ? 0 : sinAcentos(b.nombre).indexOf(t) === 0 ? 1 : 2;
+      var exacto = function (p) { return DB.codigosDe(p).some(function (c) { return c.toLowerCase() === t; }); };
+      var pa = exacto(a) ? 0 : sinAcentos(a.nombre).indexOf(t) === 0 ? 1 : 2;
+      var pb = exacto(b) ? 0 : sinAcentos(b.nombre).indexOf(t) === 0 ? 1 : 2;
       return pa - pb || a.nombre.localeCompare(b.nombre, 'es');
     }).slice(0, MAX_SUGERENCIAS);
   }
@@ -735,7 +736,8 @@ var Auditoria = (function () {
       if (filtro.modo === 'pendientes' && f.fisico !== null) return false;
       if (filtro.modo === 'diferencias' && !f.diferencia) return false;
       if (!q) return true;
-      return [f.nombre, f.codigo, f.ubicacion, f.categoria].some(function (x) { return String(x || '').toLowerCase().indexOf(q) >= 0; });
+      if ([f.nombre, f.codigo, f.ubicacion, f.categoria].some(function (x) { return String(x || '').toLowerCase().indexOf(q) >= 0; })) return true;
+      return DB.codigoContiene(DB.producto(f.productoId), q); // También por código alterno (p. ej. el manual anterior)
     });
   }
 

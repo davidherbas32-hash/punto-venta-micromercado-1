@@ -141,7 +141,11 @@ Según el rol del usuario se abre una de dos ventanas completamente separadas:
 - Productos con **stock bajo resaltados** (stock ≤ stock mínimo).
 - Búsqueda, filtro por categoría y filtro "solo stock bajo".
 - **Ingreso de mercadería**: suma stock y opcionalmente actualiza el precio de compra.
-- Valor total del inventario a precio de compra. Exportación de la lista a **Excel**.
+- Valor total del inventario a precio de compra. Exportación de la lista a **Excel** (con la columna
+  "Códigos alternos").
+- **Códigos alternos:** un producto puede tener, además de su código principal, códigos anteriores (por ejemplo el
+  código manual de MICROMARK después de ponerle su código de barras). Se ven en la lista ("alt.: A12") y en el
+  formulario del producto, donde se pueden quitar con ✕. Ver **Poner códigos de barras a productos con código manual**.
 
 ### 🏷️ Categorías
 - Lista de categorías con **nombre, descripción y estado (activa/inactiva)**.
@@ -375,6 +379,43 @@ importación se arma y se verifica completa antes de reemplazar los datos (todo 
   almacenamiento del navegador (unos 5 MB), quedan solo en la base de datos del programa
   (`puntoventa.db`) y se leen de allí al abrir.
 
+## Poner códigos de barras a productos con código manual
+
+Muchas tiendas que usaban **MICROMARK PRO** tienen productos con códigos **escritos a mano** ("A12", "ARROZ1",
+"001"…) en lugar del código de barras del envase. Al importarlos se conservan tal cual; después se les pone el código
+de barras real escaneándolos, en **Productos → "▥ Asignar códigos de barras"** (también en el menú lateral, debajo de
+Productos, como **Asignar códigos**). Solo el administrador puede hacerlo (también se verifica en `js/store.js`).
+
+**Escaneando primero (lo más rápido, producto por producto en el estante):**
+1. Con el cursor en **"Escanee el código de barras del producto"**, escanee el envase con el lector USB (o con el
+   teléfono, ver abajo). También se puede escribir el código y pulsar *Enter*.
+2. Si el código ya es de un producto aparece en verde **"Ya asignado a …"** y se resalta en la lista.
+3. Si es nuevo aparece **"¿De qué producto es este código?"** con el cursor en un buscador: escriba parte del nombre,
+   elija con **↑ ↓** y **Enter** (o con un clic). Primero salen los productos que todavía no tienen código de barras.
+   *Esc* cancela.
+4. Suena el pitido de confirmación, se ve **"✓ Código … asignado a …"** y el cursor vuelve al campo de escaneo para el
+   siguiente producto.
+
+**Eligiendo el producto primero:** la lista **"Productos sin código de barras"** (ordenada por nombre, con buscador y
+el contador **"Faltan N de M productos"**) tiene un botón **Asignar** en cada fila: el siguiente escaneo es el código de
+ese producto. Se consideran sin código de barras los de código interno (G0001…) y los de código que no tiene solo
+dígitos con 8, 12, 13 o 14 cifras (EAN-8, UPC-A, EAN-13, GTIN-14). Con **"Mostrar todos los productos"** se ven todos.
+
+- **El código anterior no se pierde:** queda como **código alterno**. Escanear o escribir el código viejo ("A12") en la
+  caja, en Ingreso de mercadería, en el teléfono, en Productos o en el conteo físico sigue encontrando el producto. En el
+  ticket y en las listas se muestra el código principal (el nuevo).
+- Un código no puede ser de dos productos (ni como principal ni como alterno): si ya lo usa otro producto se avisa
+  **"El código … ya está asignado a …"** y no se cambia nada.
+- **"↶ Deshacer último"** revierte la última asignación (por si se escaneó el producto equivocado): el producto vuelve a
+  su código anterior y se descarta el código asignado.
+- Cada asignación (y cada deshacer) queda en el **historial de Ingreso de mercadería** como cambio de datos, con la
+  nota "Código de barras: A12 → 7790001234567 (el anterior queda como código alterno)", usuario y fecha.
+- **Con el teléfono:** si el administrador tiene esta pantalla abierta en la computadora, lo que escanea su teléfono
+  va aquí. El teléfono muestra "Código asignado a …" o "Código nuevo: elija el producto en la computadora" (y
+  elige el producto en la computadora con el buscador).
+- Los códigos alternos se pueden quitar desde el formulario del producto (✕ junto a cada uno) y salen en el Excel de
+  productos (columna "Códigos alternos").
+
 ## Lector de códigos (QR / barras)
 
 En **Configuración → Lector de códigos (QR / barras)** el administrador activa
@@ -385,6 +426,8 @@ pantalla de venta de las cajeras, que ven **"Lector: activo"** en la cabecera, y
   si no existe, se ofrece crear el producto (ver **Ingreso de mercadería**). El campo de escaneo conserva el
   foco igual que en la caja, y `3*` + escaneo suma 3.
 - **Productos:** el código escaneado abre el producto, o el formulario nuevo con ese código.
+- **Asignar códigos de barras:** el código escaneado se asigna al producto (ver **Poner códigos de barras a productos
+  con código manual**).
 - Con una ventana abierta (por ejemplo el formulario de producto) el lector escribe en el campo que tiene el
   cursor, como un teclado.
 
@@ -482,7 +525,10 @@ Solo cambia con **"Generar nuevo código"**, que además cierra la sesión de to
 
 - Los códigos van a **Ingreso de mercadería** (si la ventana estaba en otra pantalla, pasa sola a esa
   pantalla), con la cantidad elegida en el teléfono. Si la ventana está en **Productos**, el código abre
-  el producto (o el formulario de producto nuevo con ese código).
+  el producto (o el formulario de producto nuevo con ese código). Si está en **Asignar códigos de barras**, el
+  código se asigna al producto y el teléfono muestra *"Los códigos van a Asignar códigos de barras"*, *"Código
+  asignado a …"* o *"Código nuevo: elija el producto en la computadora"* (ver **Poner códigos de barras a productos
+  con código manual**).
 - El teléfono muestra la **lista del ingreso** (producto, cantidad, costo, total) y el **último producto**
   leído con su stock actual, o *"Código XXX no existe — créelo en la computadora"* (la computadora ofrece
   crearlo).

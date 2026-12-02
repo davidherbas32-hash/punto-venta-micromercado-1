@@ -578,3 +578,27 @@ fieldset.presentacion .nota { grid-column: 1 / -1; margin: 0; }
 .mm-exito { color: #166534; background: var(--ok-claro); padding: .6rem .75rem; border-radius: 8px; }
 .btn-grande { padding: .7rem 1.6rem; font-size: 1.05rem; font-weight: 700; }
 .mm-reemplazo { margin-top: .8rem; }
+
+/* ---------- Asignar códigos de barras ---------- */
+.menu a.menu-sub { padding-left: 1.9rem; font-size: .9rem; padding-top: .45rem; padding-bottom: .45rem; }
+.cod-alternos { color: var(--suave); font-weight: 400; }
+.alternos-form { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; font-size: .85rem; color: var(--suave); }
+.chips-alternos { display: inline-flex; flex-wrap: wrap; gap: .35rem; }
+.chip-alterno { display: inline-flex; align-items: center; gap: .25rem; background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe;
+  border-radius: 999px; padding: .1rem .2rem .1rem .6rem; font-size: .85rem; }
+.chip-quitar { border: none; background: none; color: #6b7280; cursor: pointer; padding: 0 .3rem; font-size: .8rem; border-radius: 999px; }
+.chip-quitar:hover { background: var(--peligro-claro); color: var(--peligro); }
+.panel-codigos .cod-scan-label { display: block; font-size: 1.25rem; font-weight: 700; margin-bottom: .5rem; }
+.panel-codigos .cod-scan { font-size: 1.5rem; padding: 1rem 1.1rem !important; border: 2px solid #6366f1; letter-spacing: .03em; }
+.cod-resultado { margin-top: .7rem; padding: .75rem 1rem; border-radius: 8px; font-size: 1.1rem; font-weight: 600; }
+.cod-resultado.ok { background: var(--ok-claro); color: #166534; border: 1px solid #86efac; }
+.cod-resultado.error { background: var(--peligro-claro); color: #991b1b; border: 1px solid #fca5a5; }
+.cod-resultado.info { background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; }
+.cod-objetivo { margin-top: .7rem; padding: .7rem 1rem; border-radius: 8px; background: #fef9c3; border: 1px solid #fde047; color: #713f12; }
+.cod-elegir { margin-top: .8rem; padding: .8rem 1rem; border: 2px solid #c7d2fe; border-radius: 10px; background: #f8faff; }
+.cod-elegir h2 { margin-top: 0; }
+.cod-elegir h2 code { background: #e0e7ff; padding: .1rem .5rem; border-radius: 6px; }
+.sugerencias.cod-resultados { position: static; box-shadow: none; max-height: 360px; }
+.sugerencias li .sug-tag { font-size: .75rem; }
+#cod-tabla tr.fila-resaltada td { background: #dcfce7; transition: background .3s; }
+#cod-tabla tr.fila-objetivo td { background: #fef9c3; }

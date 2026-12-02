@@ -506,6 +506,31 @@
     var htmlInfo = '';
     var claseInfo = 'm-info';
     if (admin) {
+      // A dónde van los escaneos del administrador (según la pantalla abierta en la computadora)
+      var modo = $('m-modo');
+      var txtModo = est && est.pantalla === 'codigos' ? 'Los códigos van a Asignar códigos de barras'
+        : est && est.pantalla === 'productos' ? 'Los códigos van a Productos' : 'Los códigos van a Ingreso de mercadería';
+      if (modo.textContent !== txtModo) modo.textContent = txtModo;
+    }
+    if (admin && est && est.pantalla === 'codigos' && est.codigos) {
+      var cs = est.codigos;
+      var uc = cs.ultimo;
+      if (cs.pendiente) {
+        htmlInfo = 'Código nuevo <b>' + esc(cs.pendiente) + '</b>: elija el producto en la computadora.';
+      } else if (cs.objetivo) {
+        htmlInfo = 'Escanee el código de <b>' + esc(cs.objetivo) + '</b>.';
+      } else if (uc && uc.estado === 'asignado') {
+        htmlInfo = 'Código asignado a <b>' + esc(uc.nombre) + '</b> (' + esc(uc.codigo) + ')';
+      } else if (uc && uc.estado === 'existe') {
+        htmlInfo = 'Código ' + esc(uc.codigo) + ' ya asignado a <b>' + esc(uc.nombre) + '</b>';
+      } else if (uc && uc.estado === 'error') {
+        htmlInfo = esc(uc.texto);
+        claseInfo += ' error';
+      } else {
+        htmlInfo = 'Escanee un producto para ponerle su código de barras.';
+      }
+      htmlInfo += '<br>Faltan <b>' + esc(cs.faltan) + '</b> de ' + esc(cs.total) + ' productos sin código de barras.';
+    } else if (admin) {
       var u = est && est.ultimo;
       if (u && u.noExiste) {
         htmlInfo = 'Código <b>' + esc(u.codigo) + '</b> no existe — créelo en la computadora.';

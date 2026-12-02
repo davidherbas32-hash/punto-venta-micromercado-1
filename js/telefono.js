@@ -3,8 +3,8 @@
    El teléfono escanea el QR (siempre el mismo) y entra con su usuario y contraseña; la computadora manda
    lo que envía ese teléfono SOLO a la ventana de ese usuario:
      - Cajera/Cajero: los códigos van al carrito de su caja; botones COBRAR, Quitar último y Vaciar.
-     - Administrador: los códigos van a Ingreso de mercadería (o a Productos si está en esa pantalla);
-       botones REGISTRAR INGRESO y Vaciar lista.
+     - Administrador: los códigos van a Ingreso de mercadería (o a Productos / Asignar códigos de barras si está en
+       esa pantalla); botones REGISTRAR INGRESO y Vaciar lista.
    Toda ventana con sesión iniciada escucha sola. Si el mismo usuario tiene dos ventanas, recibe la última
    que se activó: avisa a las demás por localStorage ('pos_movil_dueno' con su id de usuario, evento
    'storage') y estas muestran "Teléfono conectado a otra ventana". Usuarios distintos no se molestan.
@@ -147,7 +147,7 @@ var Telefono = (function () {
         '</div>' +
         '<p class="nota">' + (u && u.rol === 'admin'
           ? 'Con el usuario <strong>administrador</strong> los códigos van a <strong>Ingreso de mercadería</strong> ' +
-            '(o a <strong>Productos</strong> si tiene esa pantalla abierta) y desde el teléfono puede registrar el ingreso.'
+            '(o a <strong>Productos</strong> o <strong>Asignar códigos de barras</strong> si tiene esa pantalla abierta) y desde el teléfono puede registrar el ingreso.'
           : 'Con el usuario de <strong>cajera/cajero</strong> los códigos van al carrito de su caja y desde el teléfono puede ' +
             'ver el carrito y pulsar <strong>COBRAR</strong>.') +
         ' Cada teléfono solo manda a la ventana de su propio usuario.</p>' +
@@ -303,6 +303,17 @@ var Telefono = (function () {
     var vista = App.vistaActual();
     var p = productoDe(codigo);
     var c = Lector.extraerCodigo(codigo);
+    if (vista === 'codigos') {
+      if (otroModal()) { rechazar('Código del teléfono (' + codigo + ') no usado: cierre la ventana abierta en la computadora.'); return; }
+      if (dialogoAbierto()) U.cerrarModal();
+      var r = Codigos.escaneado(codigo, { remoto: true });
+      ultimoAdmin = r.producto ? datosUltimo(r.producto, r.codigo) : null;
+      if (r.estado === 'asignado') avisar('Código asignado a ' + r.producto.nombre + '.', false);
+      else if (r.estado === 'existe') avisar('Código ya asignado a ' + r.producto.nombre + '.', false);
+      else if (r.estado === 'nuevo') avisar('Código nuevo: elija el producto en la computadora.', false);
+      else avisar(r.mensaje || 'No se pudo asignar el código.', true);
+      return;
+    }
     if (vista === 'productos') {
       if (otroModal()) { rechazar('Código del teléfono (' + codigo + ') no usado: cierre la ventana abierta en la computadora.'); return; }
       if (dialogoAbierto()) U.cerrarModal();
@@ -391,8 +402,10 @@ var Telefono = (function () {
         items: r.items.slice(0, MAX_LINEAS).map(function (x) {
           return { nombre: cortar(x.nombre, 40), cantidad: x.cantidad, unidad: x.unidad, costo: x.costo, monto: x.monto };
         }),
-        total: r.total, ultimo: ultimoAdmin, ultimoIngreso: ultimoIngreso
+        total: r.total, ultimo: ultimoAdmin, ultimoIngreso: ultimoIngreso,
+        pantalla: App.vistaActual() === 'codigos' ? 'codigos' : App.vistaActual() === 'productos' ? 'productos' : 'ingreso'
       };
+      if (est.pantalla === 'codigos') est.codigos = Codigos.resumen(); // Asignar códigos de barras (teléfono: a dónde van los escaneos)
       if (r.items.length > MAX_LINEAS) est.mas = r.items.length - MAX_LINEAS;
     } else {
       var c = POS.resumen();

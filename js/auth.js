@@ -9,7 +9,7 @@ var Auth = (function () {
     // El administrador entra solo al panel de administración (no vende).
     admin: {
       nombre: 'Administrador',
-      vistas: ['productos', 'categorias', 'ingresos', 'auditoria', 'ventas', 'caja', 'movimientos',
+      vistas: ['productos', 'codigos', 'categorias', 'ingresos', 'auditoria', 'ventas', 'caja', 'movimientos',
         'clientes', 'empleados', 'reportes', 'usuarios', 'config']
     },
     // La cajera entra solo al punto de venta.

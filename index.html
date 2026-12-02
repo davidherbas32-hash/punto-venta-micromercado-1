@@ -78,6 +78,7 @@
         <a href="#venta" data-vista="venta"><span aria-hidden="true">🧾</span> Venta</a>
         <a href="#misventas" data-vista="misventas"><span aria-hidden="true">📋</span> Mis ventas</a>
         <a href="#productos" data-vista="productos"><span aria-hidden="true">📦</span> Productos</a>
+        <a href="#codigos" data-vista="codigos" class="menu-sub"><span aria-hidden="true">🏷️</span> Asignar códigos</a>
         <a href="#categorias" data-vista="categorias"><span aria-hidden="true">🏷️</span> Categorías</a>
         <a href="#ingresos" data-vista="ingresos"><span aria-hidden="true">🚚</span> Ingreso mercadería</a>
         <a href="#auditoria" data-vista="auditoria"><span aria-hidden="true">🔍</span> Conteo físico</a>
@@ -178,6 +179,7 @@
           <h1>Productos e inventario</h1>
           <div class="acciones">
             <button type="button" class="btn" id="prod-excel">⬇ Excel</button>
+            <button type="button" class="btn" id="prod-codigos" title="Poner el código de barras a los productos con código manual">▥ Asignar códigos de barras</button>
             <button type="button" class="btn primario" id="prod-nuevo">+ Nuevo producto</button>
           </div>
         </div>
@@ -201,6 +203,56 @@
             </table>
           </div>
           <p class="pie-tabla" id="prod-resumen"></p>
+        </div>
+      </section>
+
+      <!-- ============ ASIGNAR CÓDIGOS DE BARRAS ============ -->
+      <section class="vista" id="vista-codigos" hidden>
+        <div class="cab-vista">
+          <h1>Asignar códigos de barras</h1>
+          <div class="acciones">
+            <button type="button" class="btn" id="cod-volver">← Productos</button>
+            <button type="button" class="btn" id="cod-deshacer" disabled>↶ Deshacer último</button>
+          </div>
+        </div>
+        <div class="panel panel-codigos">
+          <label class="cod-scan-label" for="cod-scan">Escanee el código de barras del producto</label>
+          <input type="text" id="cod-scan" class="input-grande cod-scan" autocomplete="off" spellcheck="false" maxlength="200"
+                 placeholder="Escanee con el lector o el teléfono (o escriba el código y pulse Enter)">
+          <div class="cod-objetivo" id="cod-objetivo" hidden></div>
+          <div class="cod-resultado" id="cod-resultado" aria-live="polite" hidden></div>
+          <div class="cod-elegir" id="cod-elegir" hidden>
+            <h2>¿De qué producto es este código? <code class="mono" id="cod-pendiente"></code></h2>
+            <div class="ing-buscador">
+              <input type="text" id="cod-nombre" class="input-grande" autocomplete="off" spellcheck="false"
+                     placeholder="Escriba parte del nombre del producto" aria-label="Buscar el producto por nombre"
+                     role="combobox" aria-autocomplete="list" aria-controls="cod-resultados" aria-expanded="true">
+              <ul class="sugerencias cod-resultados" id="cod-resultados" role="listbox"></ul>
+            </div>
+            <p class="nota">Elija con <kbd>↑</kbd> <kbd>↓</kbd> y <kbd>Enter</kbd> (o con un clic) para asignarle el código.
+              Primero salen los productos sin código de barras. <kbd>Esc</kbd> cancela.
+              <button type="button" class="btn btn-chico" id="cod-cancelar">Cancelar</button></p>
+          </div>
+          <p class="nota">Cómo se usa: <strong>escanee</strong> el producto; si el código es nuevo, escriba parte del nombre y pulse
+            <kbd>Enter</kbd>. O elija abajo un producto con <strong>Asignar</strong> y escanee su código. El código anterior
+            (manual) queda como <strong>código alterno</strong>: el producto se sigue encontrando con él.</p>
+        </div>
+        <div class="panel">
+          <h2>Productos sin código de barras <small class="nota" id="cod-contador"></small></h2>
+          <div class="barra-filtros">
+            <input type="search" id="cod-buscar" placeholder="Buscar por nombre o código" aria-label="Buscar productos">
+            <label class="check"><input type="checkbox" id="cod-todos"> Mostrar todos los productos</label>
+          </div>
+          <p class="nota">Se consideran <strong>sin código de barras</strong> los de código interno (G0001…) y los de código que no tiene
+            solo dígitos con 8, 12, 13 o 14 cifras (EAN-8, UPC-A, EAN-13, GTIN-14), por ejemplo “A12”, “ARROZ1” o “001”.</p>
+          <div class="tabla-scroll">
+            <table class="tabla" id="cod-tabla">
+              <thead>
+                <tr><th>Código actual</th><th>Nombre</th><th>Categoría</th><th>Códigos alternos</th><th></th></tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
         </div>
       </section>
 
@@ -589,6 +641,7 @@
   <script src="js/vendor/qrcode.js"></script>
   <script src="js/telefono.js"></script>
   <script src="js/productos.js"></script>
+  <script src="js/codigos.js"></script>
   <script src="js/ventas.js"></script>
   <script src="js/caja.js"></script>
   <script src="js/reportes.js"></script>

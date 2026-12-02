@@ -6,6 +6,7 @@ var App = (function () {
     venta: POS,
     misventas: MisVentas,
     productos: Productos,
+    codigos: Codigos,
     categorias: Categorias,
     ingresos: Ingresos,
     auditoria: Auditoria,
@@ -45,6 +46,7 @@ var App = (function () {
     });
     if (location.hash !== '#' + nombre) location.hash = '#' + nombre;
     VISTAS[nombre].mostrar();
+    Telefono.cambio(); // El teléfono del administrador ve a qué pantalla van sus escaneos
   }
 
   function desdeHash() {
@@ -287,6 +289,7 @@ var App = (function () {
     Lector.iniciar();
     Telefono.iniciar();
     Productos.iniciar();
+    Codigos.iniciar();
     Categorias.iniciar();
     Ingresos.iniciar();
     Auditoria.iniciar();

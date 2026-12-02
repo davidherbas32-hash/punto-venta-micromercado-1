@@ -7,6 +7,7 @@
    - en Ingreso de mercadería (administrador) el código va al lote del ingreso (Ingresos.escaneado) y el
      campo "Escanee o escriba código / nombre" conserva el foco;
    - en Productos (administrador) se abre el producto escaneado, o el formulario nuevo con el código;
+   - en Asignar códigos de barras (administrador) el código se asigna al producto (Codigos.escaneado);
    - "3*" escrito antes de escanear agrega 3 unidades;
    - de un QR con URL o JSON se extrae el código (codigo / code / id…) y, para crear productos,
      también el nombre y los precios si vienen (extraerDatos). */
@@ -157,6 +158,14 @@ var Lector = (function () {
     if (v === 'productos' && Auth.puedeVer('productos')) {
       return { input: null, recibir: function (t) { Productos.escaneado(t); } };
     }
+    if (v === 'codigos' && Auth.puedeVer('codigos')) {
+      // foco: el campo de escaneo o, si se está eligiendo el producto de un código nuevo, el buscador por nombre
+      // En el buscador por nombre, una ráfaga sin dígitos es alguien escribiendo rápido un nombre, no un escaneo
+      return {
+        input: '#cod-scan', foco: Codigos.campoFoco, recibir: function (t) { Codigos.escaneado(t); },
+        aceptar: function (t, el) { return !(el && el.id === 'cod-nombre' && !/\d/.test(t)); }
+      };
+    }
     return null;
   }
 
@@ -198,6 +207,8 @@ var Lector = (function () {
     if (ev.key !== o.sufijo) { reiniciar(); return; }
     // Tecla final: ¿fue una ráfaga del lector?
     var esLector = buffer.length >= o.minLargo && t - ultimo <= o.msMax * 2;
+    // La pantalla puede descartar ráfagas que son escritura rápida (p. ej. un nombre en su buscador)
+    if (esLector && ctx.aceptar && !ctx.aceptar(buffer, objetivo)) esLector = false;
     if (!esLector) { reiniciar(); return; }
     if (U.modalAbierto()) {
       // En la venta solo se acepta sobre el ticket recién registrado (se cierra y se sigue vendiendo).
@@ -223,7 +234,7 @@ var Lector = (function () {
     if (!ctx || !ctx.input || U.modalAbierto()) return;
     var a = document.activeElement;
     if (!forzar && editable(a)) return;
-    var b = U.$(ctx.input);
+    var b = U.$(ctx.foco ? ctx.foco() : ctx.input);
     if (a !== b) b.focus();
   }
 

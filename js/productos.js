@@ -24,7 +24,7 @@ var Productos = (function () {
       if (cat && p.categoria !== cat) return false;
       if (soloBajo && p.stock > p.stockMinimo) return false;
       if (!q) return true;
-      return p.nombre.toLowerCase().indexOf(q) >= 0 || p.codigo.indexOf(q) >= 0 ||
+      return p.nombre.toLowerCase().indexOf(q) >= 0 || p.codigo.indexOf(q) >= 0 || DB.codigoContiene(p, q) ||
         p.categoria.toLowerCase().indexOf(q) >= 0 || (p.ubicacion || '').toLowerCase().indexOf(q) >= 0;
     }).sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); });
     return lista;
@@ -39,7 +39,9 @@ var Productos = (function () {
       tbody.innerHTML = lista.map(function (p) {
         var bajo = !p.inactivo && p.stock <= p.stockMinimo;
         return '<tr class="' + (p.inactivo ? 'fila-inactiva' : bajo ? 'fila-bajo' : '') + '" data-id="' + e(p.id) + '">' +
-          '<td class="mono">' + e(p.codigo || '—') + (p.codigoInterno ? ' <small class="badge" title="Código interno (sin código de barras)">interno</small>' : '') + '</td>' +
+          '<td class="mono">' + e(p.codigo || '—') + (p.codigoInterno ? ' <small class="badge" title="Código interno (sin código de barras)">interno</small>' : '') +
+          (p.codigosAlternos && p.codigosAlternos.length ? '<br><small class="cod-alternos" title="Códigos alternos (anteriores): también encuentran el producto">alt.: ' +
+            e(p.codigosAlternos.join(', ')) + '</small>' : '') + '</td>' +
           '<td>' + e(p.nombre) + (p.granel ? ' <span class="badge aviso">a granel</span>' : '') +
           (p.inactivo ? ' <span class="badge" title="No aparece en la caja ni en las búsquedas">inactivo</span>' : '') + '</td>' +
           '<td>' + e(p.categoria) + '</td>' +
@@ -82,6 +84,13 @@ var Productos = (function () {
       '<label class="col-2">Código de barras <input type="text" name="codigo" value="' + e(p.codigo) + '" placeholder="Escanee o escriba el código (opcional)"></label>' +
       '<p class="col-2 nota nota-codigo">Opcional: sin código se asigna un código interno (G0001…) y el producto aparece en el botón ' +
       '“Sin código / a granel” de la caja.</p>' +
+      (p.codigosAlternos && p.codigosAlternos.length && Auth.esAdmin()
+        ? '<div class="col-2 alternos-form"><span>Códigos alternos (anteriores; también encuentran el producto):</span> ' +
+          '<span class="chips-alternos" id="prod-alternos">' + p.codigosAlternos.map(function (c) {
+            return '<span class="chip-alterno" data-codigo="' + e(c) + '"><span class="mono">' + e(c) + '</span>' +
+              '<button type="button" class="chip-quitar" title="Quitar este código alterno" aria-label="Quitar el código alterno ' + e(c) + '">✕</button></span>';
+          }).join('') + '</span></div>'
+        : '') +
       '<label class="col-2">Nombre * <input type="text" name="nombre" required maxlength="100" value="' + e(p.nombre) + '"></label>' +
       '<label>Categoría * <select name="categoria">' + opciones + '</select></label>' +
       '<label>Ubicación (estante / pasillo) <input type="text" name="ubicacion" maxlength="40" placeholder="Ej.: Pasillo 2, estante B" value="' + e(p.ubicacion || '') + '"></label>' +
@@ -153,6 +162,14 @@ var Productos = (function () {
           if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); limpiarCodigo(); f.nombre.focus(); }
         });
         f.codigo.addEventListener('change', limpiarCodigo);
+        // Quitar un código alterno (se guarda al pulsar Guardar)
+        var chips = U.$('#prod-alternos', caja);
+        if (chips) {
+          chips.addEventListener('click', function (ev) {
+            var b = ev.target.closest('.chip-quitar');
+            if (b) chips.removeChild(b.closest('.chip-alterno'));
+          });
+        }
       },
       botones: [
         { texto: 'Cancelar' },
@@ -161,8 +178,10 @@ var Productos = (function () {
             var f = U.$('form', caja);
             if (!f.categoria.value) { U.toast('Elija una categoría (puede crearlas en Categorías).', 'error'); return false; }
             var guardado;
+            var chips = U.$('#prod-alternos', caja);
             try {
               guardado = DB.guardarProducto({
+                codigosAlternos: chips ? U.$$('.chip-alterno', chips).map(function (x) { return x.getAttribute('data-codigo'); }) : undefined,
                 id: existente ? existente.id : null,
                 codigo: Lector.extraerCodigo(f.codigo.value), nombre: f.nombre.value, categoria: f.categoria.value, ubicacion: f.ubicacion.value,
                 precioCompra: f.precioCompra.value, precioVenta: f.precioVenta.value,
@@ -239,10 +258,11 @@ var Productos = (function () {
     XLSX.descargar('productos-' + U.fechaInput(), [{
       nombre: 'Productos', moneda: [5, 6, 9],
       filas: [['Código', 'Nombre', 'Categoría', 'Ubicación', 'Stock', 'Precio compra', 'Precio venta', 'Stock mínimo', 'Stock bajo', 'Valor al costo',
-        'Unidad', 'A granel']]
+        'Unidad', 'A granel', 'Códigos alternos']]
         .concat(lista.map(function (p) {
           return [p.codigo, p.nombre, p.categoria, p.ubicacion || '', p.stock, p.precioCompra, p.precioVenta, p.stockMinimo,
-            p.stock <= p.stockMinimo ? 'Sí' : 'No', U.mul(p.precioCompra, Math.max(p.stock, 0)), DB.unidad(p), p.granel ? 'Sí' : 'No'];
+            p.stock <= p.stockMinimo ? 'Sí' : 'No', U.mul(p.precioCompra, Math.max(p.stock, 0)), DB.unidad(p), p.granel ? 'Sí' : 'No',
+            (p.codigosAlternos || []).join(', ')];
         }))
     }]);
   }
@@ -268,6 +288,7 @@ var Productos = (function () {
   function iniciar() {
     U.$('#prod-nuevo').addEventListener('click', function () { abrirFormulario(null); });
     U.$('#prod-excel').addEventListener('click', exportar);
+    U.$('#prod-codigos').addEventListener('click', function () { App.ir('codigos'); });
     U.$('#prod-buscar').addEventListener('input', render);
     U.$('#prod-categoria').addEventListener('change', render);
     U.$('#prod-solo-bajo').addEventListener('change', render);

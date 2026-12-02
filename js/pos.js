@@ -24,7 +24,7 @@ var POS = (function () {
       if (categoria === SIN_CODIGO) { if (!sinCodigoDeBarras(p)) return false; } else if (categoria && p.categoria !== categoria) return false;
       if (!q) return true;
       return p.nombre.toLowerCase().indexOf(q) >= 0 ||
-        (p.codigo && p.codigo.indexOf(q) >= 0) ||
+        DB.codigoContiene(p, q) ||
         p.categoria.toLowerCase().indexOf(q) >= 0;
     }).sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); });
   }

@@ -323,7 +323,7 @@ var Micromark = (function () {
       var unidad = unidadPorNombre(nombre);
       if (unidad) nGranel++;
       var prod = {
-        id: 'mm-p-' + p.id, codigo: codigo, codigoInterno: esInterno, unidad: unidad || 'unidad', granel: !!unidad, presentacion: null,
+        id: 'mm-p-' + p.id, codigo: codigo, codigoInterno: esInterno, codigosAlternos: [], unidad: unidad || 'unidad', granel: !!unidad, presentacion: null,
         nombre: nombre, categoria: cat ? cat.nombre : 'General', ubicacion: txt(p.ubicacion),
         precioCompra: U.r2(num(p.precio_costo)), precioVenta: U.r2(num(p.precio_venta)),
         stock: U.r3(num(p.stock)), stockMinimo: U.r3(p.stock_minimo === null || p.stock_minimo === undefined ? 0 : num(p.stock_minimo)),

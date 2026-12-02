@@ -224,12 +224,44 @@ var DB = (function () {
       return U.fmtCant(n);
     },
 
-    /** Producto por código. Los inactivos (dados de baja en MICROMARK) no se encuentran, salvo con todos = true. */
+    /**
+     * Producto por código: el código principal o un código alterno (p. ej. el código manual de MICROMARK que
+     * quedó al asignarle su código de barras). Primero la coincidencia exacta del principal, luego la del alterno y
+     * por último sin distinguir mayúsculas. Los inactivos (dados de baja en MICROMARK) no se encuentran, salvo con todos = true.
+     */
     porCodigo: function (codigo, todos) {
       codigo = String(codigo || '').trim();
       if (!codigo) return null;
-      return api.data.productos.find(function (p) { return p.codigo && p.codigo === codigo && (todos || !p.inactivo); }) || null;
+      var lista = api.data.productos;
+      var vale = function (p) { return todos || !p.inactivo; };
+      var bajo = codigo.toLowerCase();
+      return lista.find(function (p) { return p.codigo && p.codigo === codigo && vale(p); }) ||
+        lista.find(function (p) { return vale(p) && alternos(p).indexOf(codigo) >= 0; }) ||
+        lista.find(function (p) {
+          return vale(p) && codigosDe(p).some(function (c) { return c.toLowerCase() === bajo; });
+        }) || null;
     },
+
+    /** Todos los códigos de un producto: el principal y luego los alternos. */
+    codigosDe: function (p) { return codigosDe(p); },
+
+    /** ¿Algún código del producto (principal o alterno) contiene el texto? (búsquedas; q en minúsculas) */
+    codigoContiene: function (p, q) {
+      q = String(q || '').toLowerCase();
+      return !!q && codigosDe(p).some(function (c) { return c.toLowerCase().indexOf(q) >= 0; });
+    },
+
+    /**
+     * ¿Tiene un código de barras real? No lo tienen los de código interno (G0001…) ni los de código escrito a mano
+     * (p. ej. "A12", "ARROZ1", "001"): se considera código de barras uno de solo dígitos de 8, 12, 13 o 14 cifras
+     * (EAN-8, UPC-A, EAN-13, GTIN-14).
+     */
+    tieneCodigoDeBarras: function (p) {
+      return !!p && !p.codigoInterno && /^(\d{8}|\d{12,14})$/.test(String(p.codigo || ''));
+    },
+
+    /** Producto (activo o inactivo) que usa el código como principal o alterno, sin contar excluirId. */
+    duenoCodigo: function (codigo, excluirId) { return duenoCodigo(codigo, excluirId); },
 
     /** Productos activos (los inactivos no aparecen en la caja ni en las búsquedas). */
     productosActivos: function () {
@@ -247,15 +279,26 @@ var DB = (function () {
       var codigo = txt(p.codigo);
       var anterior = p.id ? api.producto(p.id) : null;
       if (codigo) {
-        var dup = api.data.productos.find(function (x) { return x.codigo === codigo && x.id !== p.id; });
+        var dup = duenoCodigo(codigo, p.id);
         if (dup) throw new Error('El código de barras ya está asignado a "' + dup.nombre + '".');
       }
+      // Códigos alternos: los que vienen del formulario (se pueden quitar) o, si no vienen, los que tenía
+      var listaAlt = p.codigosAlternos === undefined ? (anterior ? alternos(anterior) : []) : p.codigosAlternos;
+      var alt = [];
+      (Array.isArray(listaAlt) ? listaAlt : []).forEach(function (c) {
+        c = txt(c);
+        if (!c || mismo(c, codigo) || alt.some(function (x) { return mismo(x, c); })) return;
+        var otro = duenoCodigo(c, p.id);
+        if (otro) throw new Error('El código alterno ' + c + ' ya está asignado a "' + otro.nombre + '".');
+        alt.push(c.slice(0, 64));
+      });
       var interno = !codigo || !!(anterior && anterior.codigoInterno && anterior.codigo === codigo);
       var unidad = UNIDADES[p.unidad] ? p.unidad : 'unidad';
       var limpio = {
         id: p.id || U.uid(),
         codigo: codigo,
         codigoInterno: interno,
+        codigosAlternos: alt,
         unidad: unidad,
         granel: !!p.granel,
         presentacion: normalizarPresentacion(p.presentacion === undefined && anterior ? anterior.presentacion : p.presentacion),
@@ -302,10 +345,11 @@ var DB = (function () {
           registros++;
         }
         // Historial: cualquier otro cambio de datos (nombre, código, categoría, unidad, ubicación, stock mínimo)
-        var CAMPOS = [['nombre', 'Nombre'], ['codigo', 'Código'], ['categoria', 'Categoría'], ['unidad', 'Unidad'],
+        var CAMPOS = [['nombre', 'Nombre'], ['codigo', 'Código'], ['codigosAlternos', 'Códigos alternos'], ['categoria', 'Categoría'], ['unidad', 'Unidad'],
           ['granel', 'A granel'], ['ubicacion', 'Ubicación'], ['stockMinimo', 'Stock mínimo'], ['inactivo', 'Inactivo']];
         var verValor = function (k, v) {
           if (k === 'granel' || k === 'inactivo') return v ? 'sí' : 'no';
+          if (k === 'codigosAlternos') return Array.isArray(v) && v.length ? v.join(', ') : '(ninguno)';
           if (k === 'stockMinimo') return String(U.r3(U.num(v)));
           return (v === undefined || v === null || v === '') ? '(vacío)' : String(v);
         };
@@ -344,6 +388,68 @@ var DB = (function () {
         });
       }
       api.guardar(true);
+    },
+
+    /**
+     * Pone el código de barras (escaneado) a un producto que tenía un código manual o interno. El código anterior
+     * pasa a los códigos alternos (se sigue encontrando con él en la caja, el lector, el teléfono…).
+     * Queda en el historial (tipo 'datos'). Devuelve { producto, anterior, registroId }.
+     */
+    asignarCodigoBarras: function (productoId, nuevoCodigo) {
+      var u = Auth.exigirAdmin();
+      var p = api.producto(productoId);
+      if (!p) throw new Error('Producto no encontrado.');
+      var nuevo = txt(nuevoCodigo);
+      if (!nuevo) throw new Error('Escanee o escriba el código de barras.');
+      if (nuevo.length > 64) throw new Error('El código es demasiado largo (máximo 64 caracteres).');
+      if (/[\u0000-\u001f]/.test(nuevo)) throw new Error('El código tiene caracteres no válidos.');
+      var otro = duenoCodigo(nuevo, p.id);
+      if (otro) throw new Error('El código ' + nuevo + ' ya está asignado a "' + otro.nombre + '".');
+      if (mismo(p.codigo, nuevo)) throw new Error('"' + p.nombre + '" ya tiene el código ' + p.codigo + '.');
+      var anterior = p.codigo;
+      var eraInterno = !!p.codigoInterno;
+      var alt = alternos(p).filter(function (c) { return !mismo(c, nuevo); }); // Si era un alterno, pasa a principal
+      if (anterior && !alt.some(function (c) { return mismo(c, anterior); })) alt.push(anterior);
+      p.codigo = nuevo;
+      p.codigoInterno = false;
+      p.codigosAlternos = alt;
+      var r = registrarMovimientoStock('datos', u, p, {
+        cantidad: 0, stockAnterior: p.stock, stockNuevo: p.stock, costo: p.precioCompra, monto: 0,
+        nota: 'Código de barras: ' + (anterior || '(vacío)') + ' → ' + nuevo + ' (el anterior queda como código alterno)'
+      });
+      r.cambioCodigo = { anterior: anterior, nuevo: nuevo, eraInterno: eraInterno };
+      api.guardar(true);
+      return { producto: p, anterior: anterior, registroId: r.id };
+    },
+
+    /**
+     * Deshace una asignación de código de barras (registroId de asignarCodigoBarras): vuelve el código anterior como
+     * principal, lo quita de los alternos y descarta el código asignado por error. Queda en el historial.
+     */
+    deshacerCodigoBarras: function (registroId) {
+      var u = Auth.exigirAdmin();
+      var r = buscar(api.data.ingresos, registroId);
+      if (!r || !r.cambioCodigo) throw new Error('No se encontró la asignación a deshacer.');
+      if (r.deshecho) throw new Error('Esa asignación ya se deshizo.');
+      var p = api.producto(r.productoId);
+      if (!p) throw new Error('El producto ya no existe.');
+      var c = r.cambioCodigo;
+      if (p.codigo !== c.nuevo) throw new Error('El código de "' + p.nombre + '" cambió después (' + p.codigo + '): no se puede deshacer.');
+      if (c.anterior) {
+        var otro = duenoCodigo(c.anterior, p.id);
+        if (otro) throw new Error('El código ' + c.anterior + ' ahora es de "' + otro.nombre + '": no se puede deshacer.');
+      }
+      p.codigosAlternos = alternos(p).filter(function (x) { return !mismo(x, c.anterior); });
+      p.codigo = c.anterior;
+      p.codigoInterno = !!c.eraInterno;
+      if (!p.codigo) { p.codigo = codigoInterno(); p.codigoInterno = true; }
+      r.deshecho = true;
+      registrarMovimientoStock('datos', u, p, {
+        cantidad: 0, stockAnterior: p.stock, stockNuevo: p.stock, costo: p.precioCompra, monto: 0,
+        nota: 'Código de barras deshecho: ' + c.nuevo + ' → ' + p.codigo + ' (se quitó el código asignado por error)'
+      });
+      api.guardar(true);
+      return { producto: p, codigo: p.codigo, quitado: c.nuevo };
     },
 
     /** Ingreso de mercadería: suma stock y deja registro (fecha, cantidad, costo, monto, usuario, notas). */
@@ -1350,6 +1456,24 @@ var DB = (function () {
     return { nombre: txt(x.nombre).slice(0, 30) || 'Paquete', contenido: contenido };
   }
 
+  /** Códigos alternos de un producto (los anteriores, p. ej. el manual de MICROMARK). */
+  function alternos(p) { return p && Array.isArray(p.codigosAlternos) ? p.codigosAlternos : []; }
+
+  /** Código principal y alternos (sin vacíos). */
+  function codigosDe(p) {
+    if (!p) return [];
+    return (p.codigo ? [p.codigo] : []).concat(alternos(p)).filter(function (c) { return !!c; });
+  }
+
+  /** Producto (también inactivo) cuyo código principal o alterno es `codigo` (sin distinguir mayúsculas), salvo excluirId. */
+  function duenoCodigo(codigo, excluirId) {
+    codigo = txt(codigo).toLowerCase();
+    if (!codigo) return null;
+    return api.data.productos.find(function (x) {
+      return x.id !== excluirId && codigosDe(x).some(function (c) { return c.toLowerCase() === codigo; });
+    }) || null;
+  }
+
   /** Siguiente código interno libre (G0001, G0002…) para productos sin código de barras. */
   function codigoInterno() {
     var sec = api.data.secuencia;
@@ -1544,6 +1668,8 @@ var DB = (function () {
       p.unidad = UNIDADES[p.unidad] ? p.unidad : 'unidad';
       p.granel = !!p.granel && p.unidad !== 'unidad';
       p.codigoInterno = !!p.codigoInterno;
+      p.codigosAlternos = Array.isArray(p.codigosAlternos)
+        ? p.codigosAlternos.map(function (c) { return txt(c); }).filter(function (c) { return !!c; }) : [];
       p.presentacion = normalizarPresentacion(p.presentacion);
       p.inactivo = !!p.inactivo;
     });
