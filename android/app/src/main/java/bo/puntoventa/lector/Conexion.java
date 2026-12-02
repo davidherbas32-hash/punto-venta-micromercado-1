@@ -32,6 +32,12 @@ public final class Conexion {
     }
 
     /** Origen web de la computadora: https://IP:8766 */
+    /** La misma computadora (mismo código) en otra dirección IP del WiFi; null si la IP no es privada. */
+    public Conexion conIp(String nuevaIp) {
+        if (!esIpPrivada(nuevaIp)) return null;
+        return crear(nuevaIp, codigo);
+    }
+
     public String origen() {
         return "https://" + ip + ":" + PUERTO;
     }

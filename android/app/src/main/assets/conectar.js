@@ -14,6 +14,13 @@
   function $(id) { return document.getElementById(id); }
   function estado(txt, clase) { var e = $('c-estado'); e.textContent = txt; e.className = 'a-estado' + (clase ? ' ' + clase : ''); }
   function alerta(txt) { var e = $('c-alerta'); e.hidden = !txt; e.textContent = txt || ''; }
+  // Aviso cuando la app volvió sola a esta pantalla (la computadora cambió o el código venció).
+  var AVISOS = {
+    cambio: 'La computadora cambió (se reinstaló el programa o es otra). Escanee el código QR que aparece en la computadora con “📱 Conectar teléfono”.',
+    vencido: 'El código de conexión cambió. Escanee el nuevo código QR de la computadora (“📱 Conectar teléfono”).'
+  };
+  var avisoInicial = AVISOS[new URLSearchParams(location.search).get('aviso')] || '';
+  if (avisoInicial) { $('c-aviso').textContent = avisoInicial; $('c-aviso').hidden = false; }
   function vibrar(ms) {
     if (app.enviar('vibrar', { patron: ms })) return; // vibra Android (el navegador lo bloquea sin un toque)
     try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* sin vibración */ }

@@ -182,6 +182,8 @@
       botonApp('Escanear el nuevo código QR', 'reconectar'));
     estado('Enlace vencido', 'error');
     mostrarLogin('');
+    // En la app de Android no hace falta tocar nada: se vuelve sola a la pantalla del QR.
+    if (EN_APP) setTimeout(function () { app('reconectar_vencido'); }, 2500);
   }
 
   /* ---------- Sesión ---------- */

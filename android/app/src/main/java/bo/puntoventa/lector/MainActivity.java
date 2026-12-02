@@ -227,7 +227,7 @@ public class MainActivity extends Activity {
             ui.post(() -> {
                 if (isFinishing() || conexion != c || mio != intentoCarga) return;
                 if (!ok) {
-                    mostrarSinConexion("rechazada");
+                    buscarEnRed(c, mio);
                     return;
                 }
                 cargandoComputadora = true;
@@ -241,6 +241,123 @@ public class MainActivity extends Activity {
                 }, LIMITE_CARGA_MS);
             });
         });
+    }
+
+    private long ultimaBusqueda = 0;
+
+    /**
+     * La computadora no responde en su dirección guardada: puede que el router le haya dado otra.
+     * Se busca en el WiFi un equipo con el puerto 8766 y EL MISMO certificado (huella guardada);
+     * si aparece, se actualiza la dirección sola. Como mucho una búsqueda por minuto.
+     */
+    private void buscarEnRed(final Conexion c, final int mio) {
+        final String huella = prefs.getString(PREF_HUELLA + c.hostPuerto(), null);
+        final java.util.LinkedHashSet<String> bases = basesDeRed(c);
+        long ahora = System.currentTimeMillis();
+        if (huella == null || bases.isEmpty() || ahora - ultimaBusqueda < 60000) {
+            mostrarSinConexion("rechazada");
+            return;
+        }
+        ultimaBusqueda = ahora;
+        web.loadUrl(PAGINA_CONECTANDO + "?pc=" + Uri.encode(c.ip) + "&buscando=1");
+        new Thread(() -> {
+            String hallada = null;
+            ExecutorService grupo = Executors.newFixedThreadPool(32);
+            java.util.List<java.util.concurrent.Future<String>> tareas = new java.util.ArrayList<>();
+            for (String base : bases) {
+                for (int i = 1; i < 255; i++) {
+                    final String ip = base + i;
+                    if (ip.equals(c.ip)) continue;
+                    tareas.add(grupo.submit(() -> abierto(ip) && huella.equals(huellaRemota(ip)) ? ip : null));
+                }
+            }
+            for (java.util.concurrent.Future<String> t : tareas) {
+                try {
+                    String r = t.get();
+                    if (r != null) {
+                        hallada = r;
+                        break;
+                    }
+                } catch (Exception e) {
+                    // se sigue con las demás
+                }
+            }
+            grupo.shutdownNow();
+            final String nueva = hallada;
+            ui.post(() -> {
+                if (isFinishing() || conexion != c || mio != intentoCarga) return;
+                Conexion n = nueva == null ? null : c.conIp(nueva);
+                if (n == null) {
+                    mostrarSinConexion("rechazada");
+                    return;
+                }
+                prefs.edit().remove(PREF_HUELLA + c.hostPuerto()).putString(PREF_HUELLA + n.hostPuerto(), huella)
+                        .putString(PREF_URL, n.url()).apply();
+                conexion = n;
+                cargarComputadora();
+            });
+        }).start();
+    }
+
+    /** Prefijos /24 donde buscar: el del WiFi del teléfono y el de la dirección anterior. */
+    private java.util.LinkedHashSet<String> basesDeRed(Conexion c) {
+        java.util.LinkedHashSet<String> bases = new java.util.LinkedHashSet<>();
+        try {
+            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+            Network n = cm == null ? null : cm.getActiveNetwork();
+            android.net.LinkProperties lp = n == null ? null : cm.getLinkProperties(n);
+            if (lp != null) {
+                for (android.net.LinkAddress la : lp.getLinkAddresses()) {
+                    java.net.InetAddress a = la.getAddress();
+                    if (a instanceof java.net.Inet4Address && a.isSiteLocalAddress()) {
+                        String ip = a.getHostAddress();
+                        bases.add(ip.substring(0, ip.lastIndexOf('.') + 1));
+                    }
+                }
+            }
+        } catch (Exception e) {
+            // sin datos de la red: solo la dirección anterior
+        }
+        bases.add(c.ip.substring(0, c.ip.lastIndexOf('.') + 1));
+        return bases;
+    }
+
+    private static boolean abierto(String ip) {
+        try (Socket s = new Socket()) {
+            s.connect(new InetSocketAddress(ip, Conexion.PUERTO), 350);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Huella SHA-256 del certificado que presenta el equipo en el puerto 8766. Solo se LEE el
+     * certificado para compararlo con el guardado; no se envía ningún dato.
+     */
+    @SuppressLint({"TrustAllX509TrustManager", "CustomX509TrustManager"})
+    private static String huellaRemota(String ip) {
+        try {
+            javax.net.ssl.TrustManager[] leer = {new javax.net.ssl.X509TrustManager() {
+                public void checkClientTrusted(X509Certificate[] c, String t) { }
+                public void checkServerTrusted(X509Certificate[] c, String t) { }
+                public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+            }};
+            javax.net.ssl.SSLContext ctx = javax.net.ssl.SSLContext.getInstance("TLS");
+            ctx.init(null, leer, null);
+            try (Socket base = new Socket()) {
+                base.connect(new InetSocketAddress(ip, Conexion.PUERTO), 800);
+                base.setSoTimeout(1500);
+                try (javax.net.ssl.SSLSocket s = (javax.net.ssl.SSLSocket) ctx.getSocketFactory()
+                        .createSocket(base, ip, Conexion.PUERTO, false)) {
+                    s.startHandshake();
+                    java.security.cert.Certificate[] cs = s.getSession().getPeerCertificates();
+                    return cs.length == 0 ? null : Huella.sha256(cs[0].getEncoded());
+                }
+            }
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** true mientras se espera que la página de la computadora termine de cargar. */
@@ -259,6 +376,11 @@ public class MainActivity extends Activity {
 
     /** Olvida la computadora (y la huella de su certificado) y vuelve a la pantalla de conexión. */
     private void reconectar() {
+        reconectar(null);
+    }
+
+    /** Olvida la computadora guardada y su certificado (borrado automático de los datos de conexión). */
+    private void reconectar(String aviso) {
         Conexion c = conexion;
         SharedPreferences.Editor e = prefs.edit().remove(PREF_URL);
         if (c != null) e.remove(PREF_HUELLA + c.hostPuerto());
@@ -268,7 +390,7 @@ public class MainActivity extends Activity {
         intentoCarga++;
         web.clearSslPreferences();
         actualizarPuente();
-        web.loadUrl(PAGINA_CONECTAR);
+        web.loadUrl(PAGINA_CONECTAR + (aviso == null ? "" : "?aviso=" + Uri.encode(aviso)));
         web.clearHistory();
     }
 
@@ -358,15 +480,9 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** La computadora cambió (se reinstaló o es otra): se olvida sola y se vuelve a escanear el QR. */
     private void certificadoCambio() {
-        if (dialogo != null && dialogo.isShowing()) return;
-        dialogo = new AlertDialog.Builder(this)
-                .setTitle(R.string.cert_titulo)
-                .setMessage(R.string.cert_mensaje)
-                .setCancelable(false)
-                .setPositiveButton(R.string.cert_reconectar, (d, w) -> reconectar())
-                .setNegativeButton(R.string.cert_cancelar, (d, w) -> mostrarSinConexion("certificado"))
-                .show();
+        reconectar("cambio");
     }
 
     /* ---------------- Puente con JavaScript ---------------- */
@@ -444,6 +560,9 @@ public class MainActivity extends Activity {
             }
             case "reconectar":
                 reconectar();
+                break;
+            case "reconectar_vencido":
+                reconectar("vencido");
                 break;
             case "reintentar":
                 if (deLaApp) reintentar();

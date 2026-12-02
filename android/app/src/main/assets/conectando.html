@@ -27,7 +27,12 @@
   <script>
     (function () {
       var pc = new URLSearchParams(location.search).get('pc');
+      var q = new URLSearchParams(location.search);
       if (pc) document.getElementById('c-pc').textContent = 'Computadora: ' + pc;
+      if (q.get('buscando')) {
+        document.querySelector('.a-titulo').textContent = 'Buscando la computadora en la red WiFi…';
+        document.getElementById('c-pc').textContent = 'La dirección guardada (' + (pc || '') + ') no responde; puede que el router le haya dado otra. Esto tarda unos segundos.';
+      }
       document.getElementById('c-otra').addEventListener('click', function () {
         if (window.lectorApp && window.lectorApp.enviar) window.lectorApp.enviar('reconectar');
       });
