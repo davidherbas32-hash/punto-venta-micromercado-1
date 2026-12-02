@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Conectando con la computadora</title>
+  <link rel="stylesheet" href="app.css">
+  <style>
+    .c-girando { width: 56px; height: 56px; margin: 1.5rem auto; border: 6px solid #cbd5e1; border-top-color: #0f766e;
+      border-radius: 50%; animation: c-giro 1s linear infinite; }
+    @keyframes c-giro { to { transform: rotate(360deg); } }
+    .c-centro { text-align: center; }
+  </style>
+</head>
+<body>
+  <header class="a-cab">📷 Lector Punto de Venta</header>
+  <main class="a-cuerpo">
+    <section class="a-panel c-centro">
+      <div class="c-girando" aria-hidden="true"></div>
+      <h1 class="a-titulo">Conectando con la computadora…</h1>
+      <p class="a-nota" id="c-pc"></p>
+    </section>
+    <button type="button" class="a-btn" id="c-otra">Conectar a otra computadora</button>
+    <p class="a-nota">Si esto tarda, revise que el teléfono esté en el mismo WiFi y que el programa esté abierto en la computadora.</p>
+  </main>
+  <script src="puente.js"></script>
+  <script>
+    (function () {
+      var pc = new URLSearchParams(location.search).get('pc');
+      if (pc) document.getElementById('c-pc').textContent = 'Computadora: ' + pc;
+      document.getElementById('c-otra').addEventListener('click', function () {
+        if (window.lectorApp && window.lectorApp.enviar) window.lectorApp.enviar('reconectar');
+      });
+    })();
+  </script>
+</body>
+</html>

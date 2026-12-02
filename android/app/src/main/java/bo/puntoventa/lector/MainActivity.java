@@ -73,6 +73,9 @@ public class MainActivity extends Activity {
     static final String ORIGEN_APP = "https://" + WebViewAssetLoader.DEFAULT_DOMAIN;
     static final String PAGINA_CONECTAR = ORIGEN_APP + "/assets/conectar.html";
     static final String PAGINA_SIN_CONEXION = ORIGEN_APP + "/assets/sin-conexion.html";
+    static final String PAGINA_CONECTANDO = ORIGEN_APP + "/assets/conectando.html";
+    /** Si la página de la computadora no termina de cargar en este tiempo, se muestra la ayuda (nunca pantalla en blanco). */
+    static final long LIMITE_CARGA_MS = 15000;
     private static final String PREF_URL = "url";
     private static final String PREF_HUELLA = "huella:";
     private static final int PEDIDO_CAMARA = 1;
@@ -194,16 +197,54 @@ public class MainActivity extends Activity {
 
     /* ---------------- Conexión ---------------- */
 
+    /** Turno de carga: invalida vigilantes y pruebas anteriores. */
+    private int intentoCarga = 0;
+
+    /**
+     * Abre la computadora guardada sin dejar nunca la pantalla en blanco: primero se muestra
+     * "Conectando…", se prueba el puerto 8766 (3 s) y solo si responde se carga la página;
+     * si no termina de cargar en 15 s se muestra la ayuda de "sin conexión".
+     */
     private void cargarComputadora() {
-        Conexion c = conexion;
+        final Conexion c = conexion;
         if (c == null) {
             web.loadUrl(PAGINA_CONECTAR);
             return;
         }
         certificadoRechazado = false;
         actualizarPuente();
-        web.loadUrl(c.url());
+        final int mio = ++intentoCarga;
+        web.loadUrl(PAGINA_CONECTANDO + "?pc=" + Uri.encode(c.ip));
+        hilo.execute(() -> {
+            boolean responde;
+            try (Socket socket = new Socket()) {
+                socket.connect(new InetSocketAddress(c.ip, Conexion.PUERTO), 3000);
+                responde = true;
+            } catch (Exception e) {
+                responde = false;
+            }
+            final boolean ok = responde;
+            ui.post(() -> {
+                if (isFinishing() || conexion != c || mio != intentoCarga) return;
+                if (!ok) {
+                    mostrarSinConexion("rechazada");
+                    return;
+                }
+                cargandoComputadora = true;
+                web.loadUrl(c.url());
+                ui.postDelayed(() -> {
+                    if (mio == intentoCarga && cargandoComputadora && !isFinishing()) {
+                        cargandoComputadora = false;
+                        web.stopLoading();
+                        mostrarSinConexion(certificadoRechazado ? "certificado" : "tiempo");
+                    }
+                }, LIMITE_CARGA_MS);
+            });
+        });
     }
+
+    /** true mientras se espera que la página de la computadora termine de cargar. */
+    private boolean cargandoComputadora = false;
 
     private void conectar(Conexion c) {
         Conexion anterior = conexion;
@@ -223,6 +264,8 @@ public class MainActivity extends Activity {
         if (c != null) e.remove(PREF_HUELLA + c.hostPuerto());
         e.apply();
         conexion = null;
+        cargandoComputadora = false;
+        intentoCarga++;
         web.clearSslPreferences();
         actualizarPuente();
         web.loadUrl(PAGINA_CONECTAR);
@@ -230,6 +273,8 @@ public class MainActivity extends Activity {
     }
 
     private void mostrarSinConexion(String motivo) {
+        cargandoComputadora = false;
+        intentoCarga++;
         Conexion c = conexion;
         if (c == null) {
             web.loadUrl(PAGINA_CONECTAR);
@@ -294,6 +339,23 @@ public class MainActivity extends Activity {
         }
         Bundle b = SslCertificate.saveState(cert);
         return b == null ? null : b.getByteArray("x509-certificate");
+    }
+
+    /**
+     * Huella de respaldo cuando el sistema no entrega los bytes del certificado (algunos
+     * Android 7–9): datos visibles del certificado (emisor, sujeto, vigencia). Un certificado
+     * nuevo de la computadora tiene otra vigencia, así que el cambio igual se detecta.
+     */
+    private static String huellaAlternativa(SslCertificate cert) {
+        if (cert == null) return null;
+        String t = String.valueOf(cert.getIssuedTo() == null ? "" : cert.getIssuedTo().getDName()) + "|"
+                + (cert.getIssuedBy() == null ? "" : cert.getIssuedBy().getDName()) + "|"
+                + cert.getValidNotBeforeDate() + "|" + cert.getValidNotAfterDate();
+        try {
+            return Huella.sha256(t.getBytes("UTF-8"));
+        } catch (java.io.UnsupportedEncodingException e) {
+            return null;
+        }
     }
 
     private void certificadoCambio() {
@@ -528,7 +590,10 @@ public class MainActivity extends Activity {
         @Override
         public void onPageFinished(WebView vista, String url) {
             // En la página del lector "Atrás" minimiza en vez de volver a pantallas viejas.
-            if (esDeLaComputadora(url)) vista.clearHistory();
+            if (esDeLaComputadora(url)) {
+                cargandoComputadora = false;
+                vista.clearHistory();
+            }
         }
 
         // Se continúa solo con la computadora guardada (IP privada:8766) y con la misma huella
@@ -539,11 +604,15 @@ public class MainActivity extends Activity {
             Conexion c = conexion;
             if (c == null || !c.esDeEstaComputadora(error.getUrl())) {
                 manejador.cancel();
+                if (c != null) ui.post(() -> mostrarSinConexion("certificado"));
                 return;
             }
             String huella = Huella.sha256(der(error.getCertificate()));
+            if (huella == null) huella = huellaAlternativa(error.getCertificate());
             if (huella == null) {
+                certificadoRechazado = true;
                 manejador.cancel();
+                ui.post(() -> mostrarSinConexion("certificado"));
                 return;
             }
             String clave = PREF_HUELLA + c.hostPuerto();
