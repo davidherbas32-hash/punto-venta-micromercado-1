@@ -140,21 +140,40 @@ func main() {
 
 	// Esperar: 2 minutos de gracia para el primer latido, luego salir
 	// cuando pasen 20 segundos sin latidos (todas las ventanas cerradas).
+	//
+	// IMPORTANTE: la falta de latidos NO basta para cerrar. Tras una suspensión de la
+	// computadora, con la pantalla apagada o con la ventana minimizada que Edge "duerme"
+	// para ahorrar energía, los latidos se detienen aunque la ventana siga abierta. Si el
+	// programa se cerrara, las ventas siguientes no se guardarían. Por eso solo se cierra
+	// si, además, la ventana del Punto de Venta (perfil propio de Edge/Chrome) ya no existe.
+	perfil := filepath.Join(carpeta, "perfil")
 	inicio := time.Now()
+	avisado := false
+	seguidos := 0 // comprobaciones seguidas sin latido (cada 5 s, con la computadora despierta)
 	for {
 		time.Sleep(5 * time.Second)
 		u := ultimoLatido.Load()
-		if u == 0 {
-			if time.Since(inicio) > 2*time.Minute {
-				log.Println("No llegó ninguna conexión; cerrando")
-				return
+		sinLatido := (u == 0 && time.Since(inicio) > 2*time.Minute) || (u != 0 && time.Now().Unix()-u > 20)
+		if !sinLatido {
+			avisado = false
+			seguidos = 0
+			continue
+		}
+		// Tras despertar de una suspensión el reloj "salta": se exigen 30 s seguidos sin
+		// latido con la computadora despierta, así la ventana alcanza a avisar que sigue abierta.
+		seguidos++
+		if seguidos < 6 {
+			continue
+		}
+		if ventanaAbierta(perfil) {
+			if !avisado {
+				log.Println("Sin latidos, pero la ventana sigue abierta (suspensión o ventana dormida): se sigue funcionando")
+				avisado = true
 			}
 			continue
 		}
-		if time.Now().Unix()-u > 20 {
-			log.Println("Ventanas cerradas; terminando")
-			return
-		}
+		log.Println("Ventanas cerradas; terminando")
+		return
 	}
 }
 

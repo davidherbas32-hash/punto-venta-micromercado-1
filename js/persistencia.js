@@ -81,8 +81,37 @@ var Persistencia = (function () {
   }
 
   /* ---------- Indicador en la cabecera ---------- */
+  /* Aviso grande (no se puede pasar por alto) cuando los cambios llevan un rato sin llegar a la
+     base de datos: p. ej. el programa de la computadora se cerró. Desaparece solo al guardar. */
+  var errorDesde = 0, avisoTimer = null;
+  function avisoGrande() {
+    var mostrar = estado !== 'guardado' && estado !== 'inactivo' && errorDesde && Date.now() - errorDesde >= 10000;
+    var a = document.getElementById('aviso-sin-guardar');
+    if (!mostrar) { if (a) a.remove(); return; }
+    if (!a) {
+      a = document.createElement('div');
+      a.id = 'aviso-sin-guardar';
+      a.setAttribute('role', 'alert');
+      a.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:100000;background:#b91c1c;color:#fff;' +
+        'padding:14px 18px;font:600 17px/1.35 Arial,sans-serif;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.35)';
+      document.body.appendChild(a);
+    }
+    a.textContent = estado === 'conflicto'
+      ? '⚠ Otra ventana guardó datos más nuevos. Cierre esta ventana y vuelva a abrir el Punto de Venta.'
+      : '⚠ LOS CAMBIOS NO SE ESTÁN GUARDANDO EN LA BASE DE DATOS. No cierre esta ventana: abra otra vez el programa ' +
+        'del Punto de Venta (doble clic en el .exe) y se guardarán solos. Reintentando…';
+  }
+
   function pintar(nuevo) {
     if (nuevo) estado = nuevo;
+    if (estado === 'error' || estado === 'conflicto') {
+      if (!errorDesde) errorDesde = Date.now();
+      clearTimeout(avisoTimer);
+      avisoTimer = setTimeout(avisoGrande, 10500);
+    } else if (estado === 'guardado' || estado === 'inactivo') {
+      errorDesde = 0; // solo se quita cuando de verdad se guardó (no en cada reintento)
+    }
+    avisoGrande();
     var el = document.getElementById('cab-sync');
     if (!el) return;
     el.hidden = estado === 'inactivo';
