@@ -602,3 +602,9 @@ fieldset.presentacion .nota { grid-column: 1 / -1; margin: 0; }
 .sugerencias li .sug-tag { font-size: .75rem; }
 #cod-tabla tr.fila-resaltada td { background: #dcfce7; transition: background .3s; }
 #cod-tabla tr.fila-objetivo td { background: #fef9c3; }
+
+/* Recuperar contraseña del administrador */
+.rec-enlace { text-align: center; margin-top: .6rem; }
+.recuperar-caja form { display: flex; flex-direction: column; gap: .6rem; }
+.recuperar-caja .mono { word-break: break-all; font-size: .8rem; }
+.login-error.login-ok { background: #dcfce7; color: #166534; border-color: #86efac; }

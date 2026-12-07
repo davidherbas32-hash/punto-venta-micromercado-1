@@ -178,6 +178,7 @@ var App = (function () {
   }
 
   function iniciarLogin() {
+    if (window.Recuperacion) Recuperacion.iniciar();
     var mostrarError = function (sel, msg) {
       var el = U.$(sel);
       el.textContent = msg;
@@ -185,6 +186,7 @@ var App = (function () {
     };
     U.$('#login-form').addEventListener('submit', function (ev) {
       ev.preventDefault();
+      U.$('#login-error').classList.remove('login-ok');
       var usuario = U.$('#login-usuario').value.trim();
       var clave = U.$('#login-clave').value;
       if (!usuario || !clave) { mostrarError('#login-error', 'Escriba su usuario y contraseña.'); return; }

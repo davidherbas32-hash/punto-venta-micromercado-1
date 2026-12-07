@@ -1240,6 +1240,27 @@ var DB = (function () {
       return res;
     },
 
+    /**
+     * Recuperación de la contraseña de un administrador SIN sesión: solo con el permiso que
+     * entrega el programa de la computadora tras escribir el código del archivo local
+     * (ver js/recuperar.js y recuperacion.go). Desbloquea y reactiva la cuenta.
+     */
+    restablecerClaveRecuperacion: function (permiso, id, nueva) {
+      if (!window.Recuperacion || !Recuperacion.permisoValido(permiso)) throw new Error('El código de recuperación no es válido o venció. Vuelva a empezar.');
+      var u = api.usuario(id);
+      if (!u || u.rol !== 'admin') throw new Error('Elija un usuario administrador.');
+      validarClave(nueva);
+      u.sal = Auth.nuevaSal();
+      u.hash = Auth.hashClave(u.sal, nueva);
+      delete u.hashMicromark;
+      u.debeCambiarClave = false;
+      u.intentosFallidos = 0;
+      u.bloqueadoHasta = null;
+      u.activo = true;
+      api.guardar(true);
+      return u;
+    },
+
     desbloquearUsuario: function (id) {
       Auth.exigirAdmin();
       var u = api.usuario(id);
