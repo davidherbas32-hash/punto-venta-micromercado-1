@@ -17,7 +17,7 @@ var DB = (function () {
 
   function configInicial() {
     return {
-      nombre: 'Micromercado',
+      nombre: window.PV_NOMBRE_INICIAL || 'Micromercado', // nombre de fábrica del paquete de la tienda
       direccion: '',
       nit: '',
       telefono: '',

@@ -58,8 +58,8 @@ var App = (function () {
 
   function actualizarEstado() {
     var c = DB.data.config;
-    U.$('#marca-nombre').textContent = c.nombre || 'Micromercado';
-    U.$('#login-negocio').textContent = c.nombre || 'Micromercado';
+    U.$('#marca-nombre').textContent = c.nombre || window.PV_NOMBRE_INICIAL || 'Micromercado';
+    U.$('#login-negocio').textContent = c.nombre || window.PV_NOMBRE_INICIAL || 'Micromercado';
     document.title = c.nombre ? c.nombre + ' — Punto de Venta' : 'Punto de Venta - Micromercado';
     var u = Auth.usuario();
     var el = U.$('#estado-caja');

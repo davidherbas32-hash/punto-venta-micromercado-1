@@ -15,6 +15,7 @@ package main
 import (
 	"bytes"
 	"embed"
+	"encoding/json"
 	"io"
 	"io/fs"
 	"log"
@@ -39,6 +40,12 @@ var ultimoLatido atomic.Int64
 
 // version se fija al compilar: -ldflags "-X main.version=2026.11.30-2100"
 var version = "desarrollo"
+
+// nombreInicial: nombre del negocio con el que sale de fábrica un paquete para una tienda
+// concreta (solo se usa en una instalación nueva). Se fija al compilar:
+//
+//	-ldflags "-X 'main.nombreInicial=Distribuidora San Ignacio'"
+var nombreInicial = ""
 
 // conVersion agrega una etiqueta pequeña con la versión en la esquina de la página,
 // para saber de un vistazo qué versión está corriendo (en la computadora y en el teléfono).
@@ -93,6 +100,10 @@ func main() {
 	estaticos := http.FileServer(http.FS(sub))
 	indice, _ := archivos.ReadFile("index.html")
 	indice = conVersion(indice, scriptLatido())
+	if nombreInicial != "" {
+		ini, _ := json.Marshal(nombreInicial)
+		indice = bytes.Replace(indice, []byte("</head>"), []byte("<script>window.PV_NOMBRE_INICIAL="+string(ini)+";</script></head>"), 1)
+	}
 
 	alm, err := abrirAlmacen(carpeta)
 	if err != nil {
